@@ -1,0 +1,25 @@
+{
+  "network": "testnet",
+  "cover": "CA33MXGTQKBBLX43LG4QAJR3IV24EGQEOUTOKD6RCRZ26X375BSXM4MF",
+  "coverDeployTx": "e8003bf081683bb1b893751aa310610ade7c2bfa86a765381fd48a05ee9ec1f4",
+  "coverWasmHash": "0f273e5241cae70b8b07a1e3989c6b610fd08317f0a8d7b0bf2681b812a6bc06",
+  "feeBps": 100,
+  "feeTo": "GC5LVFOFHWHFP6WB3TQP6BT5ZSCEHISW7CTPJOW23254L2MJ2NWYFBY4",
+  "mirrorOracle": "CAHAQWNV6FOY6HPNZODX6246HVUNOWJEMBDTMCMCNRAIHZX2PXULPCRR",
+  "token": {
+    "code": "TUSD",
+    "issuer": "GC5LVFOFHWHFP6WB3TQP6BT5ZSCEHISW7CTPJOW23254L2MJ2NWYFBY4",
+    "contract": "CDTE7HZGL4X4AK45CBW3QI4JTHMFTL7G6PMSIJWS37LY4MVWBJJ7XCH5",
+    "decimals": 7
+  },
+  "mirroredFrom": {
+    "network": "mainnet",
+    "oracle": "CBKGPWGKSKZF52CFHMTRR23TBWTPMRDIYZ4O2P5VS65BMHYH4DXMCJZC"
+  },
+  "retired": {
+    "markets": {
+      "id": "CAGLXAPSAQHGW4HHHDMNYFJ2Y72QDYM2ASCPAGCT7LEG6ICOGQVOLOZY",
+      "note": "18 Dec commit-reveal prediction market, replaced by cover on 23 Dec"
+    }
+  }
+}

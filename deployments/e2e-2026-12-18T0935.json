@@ -1,0 +1,16 @@
+{
+  "markets": "CAGLXAPSAQHGW4HHHDMNYFJ2Y72QDYM2ASCPAGCT7LEG6ICOGQVOLOZY",
+  "currency": "BRL",
+  "txs": {
+    "create": "65040d3a385d7714f2902a21ccad809472b8a2c20e6a6ffa2f616fd4b7d054d3",
+    "commit_alice": "64fa0d7ed38d1db4ff2063aa81c254740aaf0d8e64ed5e3fb2bc7c163a587060",
+    "commit_bob": "5fd71c7110a0f29253c271d88853640df392f2a3a83d2e9e82f62d46a3b3083e",
+    "resolve": "dd16d0d61328ca4a65dd9b3e528843020d6957adf9e7d7771445dcaaa9ee25b4",
+    "reveal_alice": "fd6c4b66358d8405f9e92a8a07dce4b00fd170e0b9814422c9a4590c1a4cc0dc",
+    "reveal_bob": "5fbdf15c8a8e913ae38a5ceb40458fc3bd23076bb1b52c5c2276d4b8b15998fb",
+    "claim_bob": "fe9f81a747a2314e94456273606b8acbdfa3cbaf55381ba61fe767600dbf971b"
+  },
+  "marketId": 0,
+  "outcome": "No",
+  "settlePrice": "17518490187288"
+}

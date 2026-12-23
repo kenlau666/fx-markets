@@ -1,0 +1,17 @@
+{
+  "cover": "CA33MXGTQKBBLX43LG4QAJR3IV24EGQEOUTOKD6RCRZ26X375BSXM4MF",
+  "currency": "BRL",
+  "txs": {
+    "create_series": "25a41cb1290768fcd959d4fa3f2ede4d2610680c4d8bd7555757cb6ef23b339b",
+    "offer": "3ee605cdfc2cf3777ddd10ad161fe939d965c68ffa6d597acf4e17121a1729ee",
+    "buy": "babd603bd946cb8db59ab82817e1749ba32e9b4ab5c969583890ac2fd7a5f539",
+    "settle": "cbdede9e4f9780dc0cb820893d6ffbea7ddab15ec4dd048dbcf2d9e4fb66f157",
+    "withdraw": "16d25fc51adb519b6a5ed5139a85fec42cc0ff15256591dbceaf3339fefe22a0"
+  },
+  "seriesId": 0,
+  "offerId": 0,
+  "outcome": "NotTriggered",
+  "settlePrice": "17668865244812",
+  "sellerBalance": "105.94",
+  "buyerBalance": "94.00"
+}

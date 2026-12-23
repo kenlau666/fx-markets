@@ -1,0 +1,99 @@
+# fx-markets (working name)
+
+**Fixed-payout currency cover on Stellar.** Someone paid in dollars who spends in reais, pesos or naira can buy cover that pays a known amount if their currency moves against them. A seller locks the whole payout in the contract up front, and prices come from Reflector's FX oracle. Built for **Stellar Hacks: Full Orbit**.
+
+> Status: work in progress. The cover contract, the mirror oracle and the relayer are live on testnet, and a full cover has settled end to end. The web app is next.
+
+## Who it's for: an example
+
+Ana is a freelancer in São Paulo. A US client will pay her **$2,000 on 15 January**. Today USD/BRL is about 5.71, so that's about R$11,420. If USD/BRL falls to 5.40, she gets R$10,800, which is **R$620 less**.
+
+She buys cover on the series "**pays 10 TUSD per contract if USD/BRL is below 5.55 at 12:00 UTC on 15 Jan**":
+
+- She buys 12 contracts from a seller's offer at 1.50 TUSD each, so she pays **18 TUSD**. The premium is illustrative; sellers set their own.
+- The seller has already locked 12 × 10 = **120 TUSD** in the contract. That money can only go to Ana (if the cover triggers) or back to the seller (if it doesn't).
+- If USD/BRL averages below 5.55 around 12:00 UTC on 15 Jan, Ana claims **120 TUSD**, about R$650 at 5.40, which covers the R$620 she lost. Otherwise the seller keeps her 18 TUSD premium.
+
+This is a fixed (binary) payout, not a full hedge. Ana knows exactly what she can get and what it costs before she buys, but a move from 5.71 to 5.60 costs her money and doesn't trigger the cover.
+
+## How it works
+
+1. **Create a series** (anyone): currency, strike, direction, payout per contract, close time and settlement time. The contract checks the terms. Trading must close before the first price it averages, so nobody can buy once part of the answer is public.
+2. **Offer** (sellers): a premium per contract and a quantity. The seller's tokens for the full payout (`quantity × payout`) move into the contract. Unsold contracts can be cancelled until settlement.
+3. **Buy** (buyers): pay the premium. Premiums are held in the contract until settlement.
+4. **Settle** (anyone, 10 minutes after the settlement time): the contract averages the oracle's prices over a window ending at the settlement time (by default 3 five-minute periods). It only accepts prices stamped with exactly the period it asked for. A price equal to the strike never pays. If the oracle still lacks data 6 hours later, the series is **void**.
+5. **Pay out** (anyone can trigger; money only goes to its owner):
+   - **Triggered**: each buyer `claim`s the payout. Sellers `withdraw` their premiums (less a 1% fee) and any unsold collateral.
+   - **Not triggered**: sellers `withdraw` their collateral and premiums (less the fee).
+   - **Void**: buyers get their premiums back, sellers their collateral, and no fee is taken.
+
+There is no admin. Nobody can change a series, move locked collateral, or pause payouts. The only settings are fixed at deployment: the token, the oracle, and a fee of at most 5% on earned premiums.
+
+The oracle reports USD per 1 unit of a currency, so "USD/BRL below 5.55" is stored as "BRL above 1/5.55 USD".
+
+## Live on testnet
+
+| What | ID |
+|---|---|
+| Cover contract | [`CA33MXGTQKBBLX43LG4QAJR3IV24EGQEOUTOKD6RCRZ26X375BSXM4MF`](https://stellar.expert/explorer/testnet/contract/CA33MXGTQKBBLX43LG4QAJR3IV24EGQEOUTOKD6RCRZ26X375BSXM4MF) |
+| TUSD (test USD, 7 decimals) | [`CDTE7HZGL4X4AK45CBW3QI4JTHMFTL7G6PMSIJWS37LY4MVWBJJ7XCH5`](https://stellar.expert/explorer/testnet/contract/CDTE7HZGL4X4AK45CBW3QI4JTHMFTL7G6PMSIJWS37LY4MVWBJJ7XCH5), issued by `GC5LVFOF…FBY4` |
+| Mirror oracle | [`CAHAQWNV6FOY6HPNZODX6246HVUNOWJEMBDTMCMCNRAIHZX2PXULPCRR`](https://stellar.expert/explorer/testnet/contract/CAHAQWNV6FOY6HPNZODX6246HVUNOWJEMBDTMCMCNRAIHZX2PXULPCRR) |
+| Mirrored source | Reflector FX oracle on mainnet, `CBKGPWGKSKZF52CFHMTRR23TBWTPMRDIYZ4O2P5VS65BMHYH4DXMCJZC` |
+| Currencies | BRL, MXN, ARS, COP, CLP, PEN, NGN, KES, ZAR, PHP, INR, TRY and more (USD per unit, 14 decimals, 5-minute periods) |
+
+All IDs are also in [`deployments/testnet.json`](deployments/testnet.json).
+
+**A complete cover, live on testnet (23 Dec 2026):** series #0, "pays 10 TUSD per contract if USD/BRL is below 5.659673 at 15:00 UTC". Fresh throwaway accounts: the seller offered 5 contracts at 2 TUSD and locked 50 TUSD; the buyer bought 3 for 6 TUSD. Mainnet Reflector's BRL price was flat at exactly 5.659673 from 14:40 to 15:10 UTC, so the 15-minute average equalled the strike and the cover **did not trigger** (a tie never pays). The buyer's claim was refused, the seller withdrew 55.94 TUSD (50 collateral + 6 premium − 0.06 fee), and the contract's balance went back to 0. Transaction hashes are in [`deployments/e2e-2026-12-23T1510.json`](deployments/e2e-2026-12-23T1510.json): [create](https://stellar.expert/explorer/testnet/tx/25a41cb1290768fcd959d4fa3f2ede4d2610680c4d8bd7555757cb6ef23b339b), [offer](https://stellar.expert/explorer/testnet/tx/3ee605cdfc2cf3777ddd10ad161fe939d965c68ffa6d597acf4e17121a1729ee), [buy](https://stellar.expert/explorer/testnet/tx/babd603bd946cb8db59ab82817e1749ba32e9b4ab5c969583890ac2fd7a5f539), [settle](https://stellar.expert/explorer/testnet/tx/cbdede9e4f9780dc0cb820893d6ffbea7ddab15ec4dd048dbcf2d9e4fb66f157), [withdraw](https://stellar.expert/explorer/testnet/tx/16d25fc51adb519b6a5ed5139a85fec42cc0ff15256591dbceaf3339fefe22a0).
+
+The earlier commit-reveal prediction market (`CAGLXAPS…LOZY`, 18 Dec) is retired; its run is kept in [`deployments/e2e-2026-12-18T0935.json`](deployments/e2e-2026-12-18T0935.json).
+
+## What is real and what is a stand-in
+
+| Part | On testnet | On mainnet |
+|---|---|---|
+| Cover contract | Real, deployed as above | Same code |
+| Prices | Mainnet Reflector prices, copied by our relayer into a mirror oracle | Reflector directly, no relayer |
+| Money | TUSD, a test token we issue | A real stablecoin such as USDC |
+| Who sells cover | Our scripts create test sellers | Anyone with stablecoins; pricing and liquidity are open questions |
+
+## Why a mirror oracle
+
+Reflector's FX feed on **testnet** barely moves (a few changes a day), while the **mainnet** feed updates every 5 minutes. To settle on real prices, a relayer copies mainnet Reflector prices into `contracts/mirror-oracle` on testnet.
+
+**What you have to trust, and how to check it:** only the relayer key can write prices, so it could write a false one. Each price keeps its mainnet timestamp, so anyone can compare the mirror with mainnet while mainnet still holds that history (about 24 hours):
+
+```sh
+cd scripts && npm install && npm run verify
+```
+
+`verify` needs no keys. It exits 0 if every mirrored price matches mainnet, 1 on any mismatch, and 2 if nothing could be compared (the relayer hasn't run in the last day). The mirror is only fresh while the relayer runs.
+
+The mirror's read functions match Reflector v7 (`lastprice`, `price`, `prices`, `decimals`, `resolution`, `assets`, `last_timestamp`), so the cover contract points at the real Reflector oracle on mainnet without code changes.
+
+## How to run
+
+Requirements: Rust (the version is pinned in `rust-toolchain.toml`), the [`stellar` CLI](https://developers.stellar.org/docs/tools/cli) 30+, and Node 22+.
+
+```sh
+cargo test                     # contract tests
+stellar contract build         # WASM in target/wasm32v1-none/release/
+```
+
+These need our testnet keys (the relayer key, and the TUSD issuer key to hand out test tokens):
+
+```sh
+cd scripts && npm install
+RELAYER_SECRET=$(stellar keys show fx-relayer) npm run relay        # keeps the mirror fresh, every minute
+ISSUER_SECRET=$(stellar keys show fxdev) RELAYER_SECRET=$(stellar keys show fx-relayer) npm run e2e   # one full cover, ~30 min
+```
+
+## Layout
+
+```text
+contracts/cover           the cover contract (Soroban, Rust)
+contracts/mirror-oracle   Reflector-compatible oracle that the relayer writes to (Soroban, Rust)
+scripts/relay.mjs         copies mainnet Reflector prices to the mirror
+scripts/verify.mjs        checks every mirrored price against mainnet (no keys)
+scripts/e2e.mjs           runs one complete cover on testnet
+deployments/              contract IDs, and evidence from end-to-end runs
+```

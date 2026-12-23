@@ -1,0 +1,14 @@
+{
+  "name": "fx-markets-scripts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "relay": "node relay.mjs",
+    "relay:once": "node relay.mjs --once",
+    "verify": "node verify.mjs",
+    "e2e": "node e2e.mjs"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "^17.5.0"
+  }
+}
