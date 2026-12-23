@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "demo": "node demo.mjs",
     "relay": "node relay.mjs",
     "relay:once": "node relay.mjs --once",
     "verify": "node verify.mjs",

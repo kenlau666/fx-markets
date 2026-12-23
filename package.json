@@ -1,0 +1,12 @@
+{
+  "name": "fx-markets",
+  "private": true,
+  "description": "Run the testnet demo with `npm run demo` (Node 22+, no keys needed).",
+  "scripts": {
+    "demo": "npm ci --prefix scripts --silent --no-audit --no-fund && node scripts/demo.mjs",
+    "verify": "npm ci --prefix scripts --silent --no-audit --no-fund && node scripts/verify.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

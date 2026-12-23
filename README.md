@@ -63,7 +63,7 @@ Reflector's FX feed on **testnet** barely moves (a few changes a day), while the
 **What you have to trust, and how to check it:** only the relayer key can write prices, so it could write a false one. Each price keeps its mainnet timestamp, so anyone can compare the mirror with mainnet while mainnet still holds that history (about 24 hours):
 
 ```sh
-cd scripts && npm install && npm run verify
+npm run verify
 ```
 
 `verify` needs no keys. It exits 0 if every mirrored price matches mainnet, 1 on any mismatch, and 2 if nothing could be compared (the relayer hasn't run in the last day). The mirror is only fresh while the relayer runs.
@@ -72,18 +72,35 @@ The mirror's read functions match Reflector v7 (`lastprice`, `price`, `prices`, 
 
 ## How to run
 
-Requirements: Rust (the version is pinned in `rust-toolchain.toml`), the [`stellar` CLI](https://developers.stellar.org/docs/tools/cli) 30+, and Node 22+.
+**One command, no keys.** You need Node 22+ and an internet connection; no Rust, no Stellar CLI, no wallet:
 
 ```sh
-cargo test                     # contract tests
-stellar contract build         # WASM in target/wasm32v1-none/release/
+npm run demo
 ```
 
-These need our testnet keys (the relayer key, and the TUSD issuer key to hand out test tokens):
+It takes about 15 minutes, because it settles on a real price that doesn't exist yet when it starts. It:
+
+1. creates five throwaway testnet accounts with Friendbot (token issuer, price relayer, seller, buyer, fee receiver);
+2. issues its own TUSD test token, and deploys its own mirror oracle and cover contract from the WASM already on testnet (the same code hashes as the shared deployment, listed in `deployments/testnet.json`);
+3. copies today's USD/BRL rate from Reflector on Stellar mainnet;
+4. creates two series around that rate: **A** pays if USD/BRL stays below +0.1%, which is likely, and **B** pays only if it falls more than 0.1%, which is unlikely. The seller locks 100 TUSD of payouts in each, and the buyer buys 5 contracts of each;
+5. waits for the settlement price, settles both, checks the price matches mainnet Reflector, pays out, and checks every balance to the last unit, including that the contract ends with 0.
+
+To keep it short, the demo averages a single 5-minute period; real series average several. `CURRENCY=MXN npm run demo` (or NGN, INR, KES, …) uses another currency. Each run writes its transaction hashes to `deployments/demo-<time>.json`.
+
+**Contracts:**
+
+```sh
+cargo test                     # contract tests (Rust version pinned in rust-toolchain.toml)
+stellar contract build         # WASM in target/wasm32v1-none/release/ (stellar CLI 30+)
+npm run verify                 # check the shared mirror against mainnet Reflector (no keys)
+```
+
+**Our shared testnet deployment** (needs our keys: the relayer key, and the TUSD issuer key to hand out test tokens):
 
 ```sh
 cd scripts && npm install
-RELAYER_SECRET=$(stellar keys show fx-relayer) npm run relay        # keeps the mirror fresh, every minute
+RELAYER_SECRET=$(stellar keys show fx-relayer) npm run relay        # keeps the shared mirror fresh, every minute
 ISSUER_SECRET=$(stellar keys show fxdev) RELAYER_SECRET=$(stellar keys show fx-relayer) npm run e2e   # one full cover, ~30 min
 ```
 
@@ -94,6 +111,7 @@ contracts/cover           the cover contract (Soroban, Rust)
 contracts/mirror-oracle   Reflector-compatible oracle that the relayer writes to (Soroban, Rust)
 scripts/relay.mjs         copies mainnet Reflector prices to the mirror
 scripts/verify.mjs        checks every mirrored price against mainnet (no keys)
-scripts/e2e.mjs           runs one complete cover on testnet
+scripts/demo.mjs          the one-command demo (its own token, oracle and contract; no keys)
+scripts/e2e.mjs           runs one complete cover on the shared deployment
 deployments/              contract IDs, and evidence from end-to-end runs
 ```
