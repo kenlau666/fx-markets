@@ -1,9 +1,9 @@
 {
   "network": "testnet",
-  "cover": "CA33MXGTQKBBLX43LG4QAJR3IV24EGQEOUTOKD6RCRZ26X375BSXM4MF",
-  "coverDeployTx": "e8003bf081683bb1b893751aa310610ade7c2bfa86a765381fd48a05ee9ec1f4",
-  "coverWasmHash": "0f273e5241cae70b8b07a1e3989c6b610fd08317f0a8d7b0bf2681b812a6bc06",
-  "feeBps": 100,
+  "markets": "CAJKLUDWMGGBFCOBUISQOHVWTHDDU4ATRSSAZLNBGSUD64OKKXN2LQBD",
+  "marketsDeployTx": "7a399f8d073199fa1678cefa37406328b5e1359f34aeddc6fdfa99212b5e3092",
+  "marketsWasmHash": "d51cbb0ccbc1ef9ec727d36dcaab7882bb0b99a242abfd9d62963dc213bcea79",
+  "feeBps": 200,
   "feeTo": "GC5LVFOFHWHFP6WB3TQP6BT5ZSCEHISW7CTPJOW23254L2MJ2NWYFBY4",
   "mirrorOracle": "CAHAQWNV6FOY6HPNZODX6246HVUNOWJEMBDTMCMCNRAIHZX2PXULPCRR",
   "mirrorWasmHash": "b21fd48ba6b41c5d90dcd10eb9eaa33ca32850afc20652c5c050e9fe20d6e466",
@@ -27,6 +27,10 @@
     "markets": {
       "id": "CAGLXAPSAQHGW4HHHDMNYFJ2Y72QDYM2ASCPAGCT7LEG6ICOGQVOLOZY",
       "note": "18 Dec commit-reveal prediction market, replaced by cover on 23 Dec"
+    },
+    "cover": {
+      "id": "CA33MXGTQKBBLX43LG4QAJR3IV24EGQEOUTOKD6RCRZ26X375BSXM4MF",
+      "note": "23 Dec fixed-payout cover, replaced by private markets on 24 Dec"
     }
   }
 }

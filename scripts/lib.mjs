@@ -5,6 +5,10 @@ import { MAINNET, TESTNET, assetScVal, fmtTime, i128, invoke, read, u32, u64 } f
 
 export * from "@fx-markets/client";
 
+// tlock-js prints every drand signature it fetches; keep that out of the scripts' output.
+const print = console.log;
+console.log = (...args) => String(args[0]).startsWith("beacon received") || print(...args);
+
 /** The mirror's asset codes, e.g. ["BRL", "MXN", ...]. */
 export async function mirrorAssets(mirror = TESTNET.mirror) {
   const assets = await read(TESTNET, mirror, "assets");
@@ -37,7 +41,7 @@ async function withRetries(fn, tries = 3) {
  * keeping mainnet's timestamps. Only the mirror's admin can write.
  *
  * One read covers the last 100 minutes. `periods` lists older timestamps that must
- * not be skipped (the prices an open series settles on); mainnet keeps 24 hours.
+ * not be skipped (the prices an unsettled market settles on); mainnet keeps 24 hours.
  * Returns the number of periods written.
  */
 export async function relayOnce({

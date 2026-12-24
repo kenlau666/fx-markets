@@ -416,13 +416,13 @@ fn one_user_can_place_several_bets_on_both_sides() {
     for (m, side, salt) in [(m0, Stronger, 0), (m1, Weaker, 0), (m0, Weaker, 1)] {
         t.c.bet(&u, &m, &(10 * UNIT), &t.hash(&u, m, side, salt), &t.seal());
     }
-    let refs: std::vec::Vec<_> =
-        t.c.bets_of(&u)
-            .iter()
-            .map(|r| (r.market_id, r.bet_id))
-            .collect();
+    let refs = [0, 1, 2]
+        .map(|n| t.c.user_bet(&u, &n))
+        .map(|r| (r.market_id, r.bet_id));
     assert_eq!(refs, [(m0, 0), (m1, 0), (m0, 1)]);
-    assert!(t.c.bets_of(&t.user()).is_empty());
+    assert_eq!(t.c.user_bet_count(&u), 3);
+    refused!(t.c.try_user_bet(&u, &3), Error::BetNotFound);
+    assert_eq!(t.c.user_bet_count(&t.user()), 0);
     t.at(CLOSE);
     t.open(m0, 0, Stronger);
     t.open(m0, 1, Weaker);

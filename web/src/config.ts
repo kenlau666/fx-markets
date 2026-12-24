@@ -1,19 +1,20 @@
 import deployment from "../../deployments/testnet.json";
 
-export const COVER = deployment.cover;
+export const MARKETS = deployment.markets;
 export const FAUCET = deployment.faucet.contract;
 export const MIRROR = deployment.mirrorOracle;
+export const KEEPER = deployment.keeper;
 export const TOKEN = deployment.token;
 export const MAINNET_ORACLE = deployment.mirroredFrom.oracle;
-export const FEE_BPS = BigInt(deployment.feeBps);
+export const FEE_BPS = deployment.feeBps;
 
-/** Currencies the app offers, as people say them after "I spend". */
+/** Currencies the app offers, and what to call them. */
 export const CURRENCIES: Record<string, string> = {
-  BRL: "Brazilian reais",
-  MXN: "Mexican pesos",
+  BRL: "Brazilian real",
+  MXN: "Mexican peso",
   NGN: "Nigerian naira",
-  PHP: "Philippine pesos",
-  INR: "Indian rupees",
+  PHP: "Philippine peso",
+  INR: "Indian rupee",
 };
 
 export const contractUrl = (id: string) => `https://stellar.expert/explorer/testnet/contract/${id}`;

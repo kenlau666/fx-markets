@@ -1,0 +1,220 @@
+// The markets contract: encoding its arguments, reading its storage, working out payouts.
+import { xdr } from "@stellar/stellar-sdk";
+import { TESTNET, address, i128, invoke, readEntries, symbol, u32, u64 } from "./stellar.mjs";
+import { openSeal, sealPick } from "./seal.mjs";
+
+/** @import { Side } from "./seal.mjs" */
+/** @import { Keypair } from "@stellar/stellar-sdk" */
+
+/** Token units in 1 TUSD. */
+export const UNIT = 10_000_000n;
+/** Seconds per oracle period. */
+export const RESOLUTION = 300;
+// These mirror the contract's constants.
+export const SETTLE_DELAY = 600;
+export const VOID_AFTER = 6 * 3600;
+export const OPEN_WINDOW = 24 * 3600;
+
+/** Error codes of the markets contract, as sentences for people. */
+export const MARKET_ERRORS = /** @type {Record<number, string>} */ ({
+  102: "The contract refused these terms.",
+  103: "That market does not exist.",
+  104: "That bet does not exist.",
+  105: "Betting has closed on this market.",
+  106: "That stake is below the minimum.",
+  107: "The sealed pick is missing or too long.",
+  108: "Picks stay sealed until betting closes.",
+  109: "This pick is already open.",
+  110: "That is not the pick that was bet.",
+  111: "It is too late to open this pick.",
+  112: "The settlement price isn't ready yet.",
+  113: "This market has already settled.",
+  114: "This market hasn't settled yet.",
+  115: "Some picks are still being opened. Payouts start when they all are.",
+  116: "This bet lost, so there is nothing to claim.",
+  117: "This bet was already paid.",
+});
+
+/**
+ * @typedef {object} Terms
+ * @property {string} currency
+ * @property {bigint} strike     Oracle units: USD per 1 unit of the currency, 14 decimals.
+ * @property {number} closeAt    Unix seconds.
+ * @property {number} settleAt   Unix seconds, a multiple of RESOLUTION.
+ * @property {number} records    Oracle periods averaged.
+ * @property {number} minRecords Fewest periods needed to settle.
+ */
+
+/**
+ * @typedef {Terms & {
+ *   id: number, outcome: "Pending" | Side | "Void", pool: bigint, bets: number,
+ *   opened: number, stronger: bigint, weaker: bigint, settlePrice: bigint, settledAt: number
+ * }} Market
+ */
+
+/**
+ * @typedef {object} Bet
+ * @property {number} marketId
+ * @property {number} id
+ * @property {string} user
+ * @property {bigint} stake
+ * @property {Uint8Array} sealed
+ * @property {Side} [pick]       Undefined until opened.
+ * @property {boolean} paid
+ */
+
+/** @param {Terms} t */
+export function marketParams(t) {
+  /** @type {Record<string, xdr.ScVal>} */
+  const fields = {
+    currency: symbol(t.currency),
+    strike: i128(t.strike),
+    close_at: u64(t.closeAt),
+    settle_at: u64(t.settleAt),
+    twap_records: u32(t.records),
+    min_records: u32(t.minRecords),
+  };
+  // A struct is encoded as a map whose keys must be in byte order.
+  return xdr.ScVal.scvMap(
+    Object.keys(fields)
+      .sort()
+      .map((k) => new xdr.ScMapEntry({ key: symbol(k), val: fields[k] })),
+  );
+}
+
+/** @param {string} variant @param {...xdr.ScVal} args */
+const key = (variant, ...args) => xdr.ScVal.scvVec([symbol(variant), ...args]);
+
+/**
+ * @param {string} contract
+ * @param {number[]} ids
+ * @returns {Promise<Market[]>}
+ */
+export async function loadMarkets(contract, ids) {
+  const raw = await readEntries(TESTNET, contract, ids.map((id) => key("Market", u64(id))));
+  return raw.flatMap((m, i) =>
+    m
+      ? {
+          id: ids[i],
+          currency: String(m.params.currency),
+          strike: BigInt(m.params.strike),
+          closeAt: Number(m.params.close_at),
+          settleAt: Number(m.params.settle_at),
+          records: m.params.twap_records,
+          minRecords: m.params.min_records,
+          outcome: m.outcome[0],
+          pool: BigInt(m.pool),
+          bets: m.bets,
+          opened: m.opened,
+          stronger: BigInt(m.stronger),
+          weaker: BigInt(m.weaker),
+          settlePrice: BigInt(m.settle_price),
+          settledAt: Number(m.settled_at),
+        }
+      : [],
+  );
+}
+
+/**
+ * @param {string} contract
+ * @param {{ marketId: number, id: number }[]} refs
+ * @returns {Promise<Bet[]>}
+ */
+export async function loadBets(contract, refs) {
+  const raw = await readEntries(TESTNET, contract, refs.map((r) => key("Bet", u64(r.marketId), u32(r.id))));
+  return raw.flatMap((b, i) =>
+    b
+      ? {
+          ...refs[i],
+          user: b.user,
+          stake: BigInt(b.stake),
+          sealed: new Uint8Array(b.sealed),
+          pick: b.pick[0]?.[0],
+          paid: b.paid,
+        }
+      : [],
+  );
+}
+
+/** Every bet in a market. @param {string} contract @param {Market} m */
+export const loadMarketBets = (contract, m) =>
+  loadBets(contract, Array.from({ length: m.bets }, (_, id) => ({ marketId: m.id, id })));
+
+/**
+ * A user's latest bets, oldest first.
+ * @param {string} contract @param {string} user @param {number} [limit]
+ */
+export async function loadUserBets(contract, user, limit = 300) {
+  const who = address(user);
+  const [count = 0] = await readEntries(TESTNET, contract, [key("UserBets", who)]);
+  const first = Math.max(0, count - limit);
+  const refs = await readEntries(
+    TESTNET, contract, Array.from({ length: count - first }, (_, i) => key("UserBet", who, u32(first + i))),
+  );
+  return loadBets(
+    contract, refs.flatMap((r) => (r ? { marketId: Number(r.market_id), id: r.bet_id } : [])),
+  );
+}
+
+/**
+ * Seal a pick and bet on it. Resolves to the bet's number in the market.
+ *
+ * A transaction names the storage it will write before it runs, and a bet's slot is its
+ * number. So when several bets on one market land in the same ledger, the first takes the
+ * slot and the others fail without moving any money. Those are prepared again and resent.
+ * @param {string} contract
+ * @param {Keypair} keypair
+ * @param {{ id: number, closeAt: number }} market
+ * @param {Side} side
+ * @param {bigint} stake
+ */
+export async function placeBet(contract, keypair, market, side, stake) {
+  const user = keypair.publicKey();
+  const { commitment, sealed } = await sealPick({ contract, marketId: market.id, user }, side, market.closeAt);
+  for (let tries = 1; ; tries++) {
+    try {
+      return await invoke(
+        TESTNET, contract, keypair, "bet",
+        address(user), u64(market.id), i128(stake), xdr.ScVal.scvBytes(commitment), xdr.ScVal.scvBytes(sealed),
+      );
+    } catch (e) {
+      const lostTheSlot = e instanceof Error && e.message.startsWith("bet: FAILED");
+      if (!lostTheSlot || tries === 6) throw e;
+      await new Promise((r) => setTimeout(r, Math.random() * 4000 * tries)); // spread them out
+    }
+  }
+}
+
+/**
+ * Decrypt a bet's seal and open its pick on-chain. Anyone can, once betting has closed.
+ * @param {string} contract
+ * @param {Keypair} keypair Pays the network fee.
+ * @param {Bet} bet
+ */
+export async function openBet(contract, keypair, bet) {
+  const { side, salt } = await openSeal(bet.sealed);
+  const { hash } = await invoke(
+    TESTNET, contract, keypair, "open",
+    u64(bet.marketId), u32(bet.id), key(side), xdr.ScVal.scvBytes(salt),
+  );
+  return { side, hash };
+}
+
+/** Is the split final, so that claims can start? @param {Market} m @param {number} now Unix seconds. */
+export const claimsOpen = (m, now) =>
+  m.outcome === "Void" ||
+  (m.outcome !== "Pending" && (m.opened === m.bets || now >= m.settledAt + OPEN_WINDOW));
+
+/**
+ * What a settled bet is owed, exactly as the contract works it out (0 if it lost).
+ * @param {Market} m
+ * @param {{ stake: bigint, pick?: Side }} bet
+ * @param {number} feeBps
+ */
+export function payoutOf(m, bet, feeBps) {
+  const winners = m.outcome === "Stronger" ? m.stronger : m.outcome === "Weaker" ? m.weaker : 0n;
+  if (winners === 0n) return bet.stake; // void, or nobody won: stakes go back
+  if (bet.pick !== m.outcome) return 0n;
+  const winnings = ((m.pool - winners) * bet.stake) / winners;
+  return bet.stake + winnings - (winnings * BigInt(feeBps)) / 10_000n;
+}

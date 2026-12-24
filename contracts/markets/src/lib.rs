@@ -143,7 +143,10 @@ enum DataKey {
     NextMarket,
     Market(u64),
     Bet(u64, u32),
-    BetsOf(Address),
+    /// How many bets a user has placed, and where the nth one is. One entry per bet,
+    /// because a single growing list would hit the ledger's entry size limit.
+    UserBets(Address),
+    UserBet(Address, u32),
 }
 
 #[contracterror]
@@ -361,9 +364,13 @@ impl Markets {
                 paid: false,
             },
         );
-        let mut mine = Self::bets_of(env.clone(), user.clone());
-        mine.push_back(BetRef { market_id, bet_id });
-        save(&env, &DataKey::BetsOf(user.clone()), &mine);
+        let n = Self::user_bet_count(env.clone(), user.clone());
+        save(
+            &env,
+            &DataKey::UserBet(user.clone(), n),
+            &BetRef { market_id, bet_id },
+        );
+        save(&env, &DataKey::UserBets(user.clone()), &(n + 1));
         BetPlaced {
             market_id,
             bet_id,
@@ -530,12 +537,18 @@ impl Markets {
         load_bet(&env, market_id, bet_id)
     }
 
-    /// Every bet a user has placed, oldest first.
-    pub fn bets_of(env: Env, user: Address) -> Vec<BetRef> {
-        env.storage()
-            .persistent()
-            .get(&DataKey::BetsOf(user))
-            .unwrap_or(Vec::new(&env))
+    /// How many bets a user has placed, in all markets.
+    pub fn user_bet_count(env: Env, user: Address) -> u32 {
+        let key = DataKey::UserBets(user);
+        env.storage().persistent().get(&key).unwrap_or(0)
+    }
+
+    /// Where a user's nth bet is, counting from 0.
+    pub fn user_bet(env: Env, user: Address, n: u32) -> BetRef {
+        match env.storage().persistent().get(&DataKey::UserBet(user, n)) {
+            Some(r) => r,
+            None => panic_with_error!(&env, Error::BetNotFound),
+        }
     }
 
     pub fn market_count(env: Env) -> u64 {

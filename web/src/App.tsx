@@ -1,18 +1,17 @@
 import type { Keypair } from "@stellar/stellar-sdk";
 import { useCallback, useEffect, useState } from "react";
 import { balanceOf, collectTestDollars, savedAccount, setUpAccount } from "./account";
-import { BuyCover } from "./BuyCover";
-import { COVER, MAINNET_ORACLE, MIRROR, contractUrl, txUrl } from "./config";
+import { MAINNET_ORACLE, MARKETS, MIRROR, contractUrl, txUrl } from "./config";
 import { explain } from "./errors";
 import { dayTime, tusd } from "./format";
-import { type Market, loadMarket } from "./market";
-import { MyCover } from "./MyCover";
-import { SellCover } from "./SellCover";
+import { type World, loadWorld } from "./market";
+import { MarketsView } from "./MarketsView";
+import { MyBets } from "./MyBets";
 
 const REFRESH_MS = 60_000;
 const STALE_SECONDS = 2 * 3600;
 
-const VIEWS = { buy: "Buy cover", sell: "Sell cover", mine: "My cover" } as const;
+const VIEWS = { markets: "Markets", mine: "My bets" } as const;
 type View = keyof typeof VIEWS;
 
 interface Notice {
@@ -21,19 +20,39 @@ interface Notice {
   bad?: boolean;
 }
 
-/** Runs one action at a time: shows progress, reports the result, reloads the market. */
+/** Runs one action at a time: shows progress, reports the result, reloads. */
 export type Act = (progress: string, done: string, action: () => Promise<{ hash: string }>) => Promise<void>;
+
+export interface ViewProps {
+  world: World;
+  account: Keypair | null;
+  busy: boolean;
+  now: number;
+  act: Act;
+  openAccount: () => void;
+}
+
+/** The current Unix time, ticking every second. */
+function useNow() {
+  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
 
 const viewFromHash = (): View => {
   const v = location.hash.slice(1);
-  return v in VIEWS ? (v as View) : "buy";
+  return v in VIEWS ? (v as View) : "markets";
 };
 
 export function App() {
   const [view, setView] = useState(viewFromHash);
   const [account, setAccount] = useState<Keypair | null>(null);
   const [balance, setBalance] = useState<bigint | null>(null);
-  const [market, setMarket] = useState<Market | null>(null);
+  const [world, setWorld] = useState<World | null>(null);
+  const now = useNow();
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -41,8 +60,8 @@ export function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [m, b] = await Promise.all([loadMarket(me), me ? balanceOf(me) : null]);
-      setMarket(m);
+      const [w, b] = await Promise.all([loadWorld(me), me ? balanceOf(me) : null]);
+      setWorld(w);
       setBalance(b);
       setLoadError(null);
     } catch (e) {
@@ -93,13 +112,13 @@ export function App() {
     setBusy(null);
   };
 
-  const shared = { account, busy: busy !== null, act, openAccount };
-  const newest = market ? Math.max(0, ...Object.values(market.spots).map((s) => s.at)) : 0;
+  const shared = { account, busy: busy !== null, act, openAccount, now };
+  const newest = world ? Math.max(0, ...Object.values(world.spots).map((s) => s.at)) : 0;
 
   return (
     <>
       <header className="bar">
-        <a className="name" href="#buy">fx-markets</a>
+        <a className="name" href="#markets">fx-markets</a>
         <nav aria-label="Main">
           {(Object.keys(VIEWS) as View[]).map((v) => (
             <a key={v} href={`#${v}`} aria-current={v === view ? "page" : undefined}>{VIEWS[v]}</a>
@@ -136,23 +155,22 @@ export function App() {
         {loadError && (
           <p className="problem">{loadError} <button className="link" onClick={refresh}>Try again</button></p>
         )}
-        {market && market.loadedAt - newest > STALE_SECONDS && (
+        {world && world.loadedAt - newest > STALE_SECONDS && (
           <p className="problem">
-            Prices were last copied {dayTime(newest)}, so today's rates may be out of date. Cover you already hold is not affected.
+            Prices were last copied {dayTime(newest)}, so the rates below may be out of date. Bets already placed still settle on the right price.
           </p>
         )}
-        {!market && !loadError && <p className="loading">Loading rates and cover from Stellar…</p>}
-        {market && view === "buy" && <BuyCover market={market} {...shared} />}
-        {market && view === "sell" && <SellCover market={market} {...shared} />}
-        {market && view === "mine" && <MyCover market={market} {...shared} />}
+        {!world && !loadError && <p className="loading">Loading markets from Stellar…</p>}
+        {world && view === "markets" && <MarketsView world={world} {...shared} />}
+        {world && view === "mine" && <MyBets world={world} {...shared} />}
       </main>
 
       <footer>
         <p>
-          This runs on Stellar's test network with test money. Your test account is stored only in this browser.
+          This runs on Stellar's test network with test money. Your test account is stored only in this browser. Stakes and accounts are public; only the pick is hidden, until betting closes.
         </p>
         <p>
-          Check it yourself: <a href={contractUrl(COVER)}>the cover contract</a>,{" "}
+          Check it yourself: <a href={contractUrl(MARKETS)}>the markets contract</a>,{" "}
           <a href={contractUrl(MIRROR)}>the price copy it settles on</a>, and{" "}
           <a href={`https://stellar.expert/explorer/public/contract/${MAINNET_ORACLE}`}>the Reflector feed on mainnet it is copied from</a>.
         </p>

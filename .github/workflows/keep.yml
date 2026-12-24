@@ -1,5 +1,5 @@
 # Hosts the relayer and the keeper: one pass every ten minutes. GitHub may start
-# scheduled runs late, so each pass also copies any older price that an open series
+# scheduled runs late, so each pass also copies any older price that an unsettled market
 # still needs (see scripts/keep.mjs).
 name: keep
 on:

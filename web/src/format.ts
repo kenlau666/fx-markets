@@ -11,12 +11,6 @@ export function rate(value: number): string {
   });
 }
 
-export function money(value: number, currency: string): string {
-  return value.toLocaleString("en-US", {
-    style: "currency", currency, currencyDisplay: "narrowSymbol", maximumFractionDigits: 0,
-  });
-}
-
 /** "Fri 1 Jan", in UTC because settlement times are. */
 export function day(ts: number): string {
   return new Date(ts * 1000).toLocaleDateString("en-GB", {
@@ -27,4 +21,13 @@ export function day(ts: number): string {
 export function dayTime(ts: number): string {
   const time = new Date(ts * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
   return `${day(ts)}, ${time} UTC`;
+}
+
+/** Time left as "2d 4h", "3h 12m" or "4m 09s". */
+export function countdown(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const [d, h, m] = [Math.floor(s / 86_400), Math.floor(s / 3600) % 24, Math.floor(s / 60) % 60];
+  if (d) return `${d}d ${h}h`;
+  if (h) return `${h}h ${m}m`;
+  return `${m}m ${String(s % 60).padStart(2, "0")}s`;
 }

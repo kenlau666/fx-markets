@@ -1,42 +1,33 @@
-// One-command demo: currency cover on Stellar testnet, settled on real prices.
+// One-command demo: a private currency market on Stellar testnet, settled on real prices.
 //
 //   npm run demo            (from the repo root, or from scripts/)
 //
 // Needs Node 22 and internet. No keys, no Rust, no Stellar CLI. It:
-// 1. creates five throwaway testnet accounts with Friendbot (issuer, relayer,
-//    seller, buyer, fee receiver);
-// 2. issues its own TUSD test token, and deploys its own mirror oracle and cover
+// 1. creates six throwaway testnet accounts with Friendbot;
+// 2. issues its own TUSD test token, and deploys its own mirror oracle and markets
 //    contract from the WASM already on testnet (the same code hashes as
 //    deployments/testnet.json);
 // 3. copies the latest BRL price from Reflector on Stellar mainnet into its mirror;
-// 4. runs two series on USD/BRL around today's rate, one likely to pay and one
-//    likely not; the seller locks the payouts, the buyer pays premiums;
-// 5. waits for settlement on real prices (about 15 minutes), settles, pays out,
-//    and checks every balance to the last unit.
+// 4. opens a market on USD/BRL, and three players bet on hidden picks;
+// 5. tries to peek before betting closes, and shows that it can't;
+// 6. after closing, has a stranger's account open every pick from the chain alone;
+// 7. waits for settlement on a real price (about 15 minutes in all), pays the winners
+//    without their help, and checks every balance to the last unit.
 //
 // Set CURRENCY=MXN (or NGN, INR, ...) to use another currency.
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { Address, Asset as ClassicAsset, Keypair, Operation, TransactionBuilder, rpc, xdr } from "@stellar/stellar-sdk";
 import {
-  Address,
-  Asset as ClassicAsset,
-  Keypair,
-  Operation,
-  TransactionBuilder,
-  rpc,
-  xdr,
-} from "@stellar/stellar-sdk";
-import { MAINNET, TESTNET, assetScVal, fmtTime, i128, invoke, read, relayOnce, seriesParams, submit, u32, u64 } from "./lib.mjs";
+  MAINNET, RESOLUTION, SEAL_MARGIN, SETTLE_DELAY, TESTNET, UNIT,
+  assetScVal, drandKey, fmtTime, i128, invoke, loadMarketBets, loadMarkets, marketParams, openBet,
+  payoutOf, placeBet, read, relayOnce, sealRound, submit, u32, u64,
+} from "./lib.mjs";
 
-const dep = JSON.parse(readFileSync(new URL("../deployments/testnet.json", import.meta.url)));
+const dep = JSON.parse(readFileSync(new URL("../deployments/testnet.json", import.meta.url), "utf8"));
 const CURRENCY = process.env.CURRENCY ?? "BRL";
-const RES = 300;
-const SETTLE_DELAY = 600;
-const FEE_BPS = 100n;
-const UNIT = 1_0000000n; // 1 TUSD
-const PAYOUT = 10n * UNIT;
-const BOUGHT = 5n; // contracts the buyer takes in each series
-const OFFERED = 10; // contracts the seller offers in each series
+const FEE_BPS = 200;
+const START = 100n * UNIT; // what each player begins with
 const server = new rpc.Server(TESTNET.rpcUrl);
 const tty = process.stdout.isTTY;
 const bold = (s) => (tty ? `\x1b[1m${s}\x1b[0m` : s);
@@ -47,58 +38,63 @@ const run = { network: "testnet", currency: CURRENCY, startedAt: new Date().toIS
 try {
   await main();
 } catch (e) {
-  console.error(`\nDEMO FAILED: ${e.message}`);
+  console.error(`\nDEMO FAILED: ${e.message ?? JSON.stringify(e)}`);
   process.exitCode = 1;
 }
 
 async function main() {
-  console.log(bold(`\nCurrency cover on Stellar: a live demo on testnet (USD/${CURRENCY})\n`));
+  console.log(bold(`\nA private currency market on Stellar: a live demo on testnet (USD/${CURRENCY})\n`));
 
-  step("1. Five throwaway accounts from Friendbot");
-  const [issuer, relayer, seller, buyer, feeTo] = [0, 1, 2, 3, 4].map(() => Keypair.random());
-  await Promise.all([issuer, relayer, seller, buyer, feeTo].map(fund));
-  say(`issuer ${short(issuer)}, relayer ${short(relayer)}, seller ${short(seller)}, buyer ${short(buyer)}, fee receiver ${short(feeTo)}`);
+  step("1. Six throwaway accounts from Friendbot");
+  const [issuer, stranger, feeTo, ...keys] = Array.from({ length: 6 }, () => Keypair.random());
+  await Promise.all([issuer, stranger, feeTo, ...keys].map(fund));
+  const players = [
+    { name: "Ana", key: keys[0], side: "Stronger", stake: 10n * UNIT },
+    { name: "Ben", key: keys[1], side: "Weaker", stake: 40n * UNIT },
+    { name: "Caro", key: keys[2], side: "Stronger", stake: 30n * UNIT },
+  ];
+  say(`${players.map((p) => `${p.name} ${short(p.key)}`).join(", ")}, and a stranger ${short(stranger)} who does all the chores`);
 
-  step("2. A test dollar (TUSD), the mirror oracle and the cover contract");
+  step("2. A test dollar (TUSD), the mirror oracle and the markets contract");
   const tusd = new ClassicAsset("TUSD", issuer.publicKey());
   const token = tusd.contractId(TESTNET.passphrase);
   note("token", (await submit(TESTNET, issuer, Operation.createStellarAssetContract({ asset: tusd }), "token")).hash);
   await Promise.all([
-    onboard(seller, tusd, issuer, "1000"),
-    onboard(buyer, tusd, issuer, "100"),
+    ...players.map((p) => onboard(p.key, tusd, issuer, "100")),
     onboard(feeTo, tusd, issuer, null), // a trustline only; an issuer can't hold its own asset
   ]);
-  say(`TUSD ${token}: seller has 1000, buyer has 100`);
+  say(`TUSD ${token}: each player has ${tusdFmt(START)}`);
 
   await ensureWasm(dep.mirrorWasmHash, "mirror_oracle");
-  await ensureWasm(dep.coverWasmHash, "cover");
-  const mirror = await deploy(relayer, dep.mirrorWasmHash, [
-    new Address(relayer.publicKey()).toScVal(),
+  await ensureWasm(dep.marketsWasmHash, "markets");
+  const mirror = await deploy(stranger, dep.mirrorWasmHash, [
+    new Address(stranger.publicKey()).toScVal(),
     assetScVal("USD"),
     u32(14),
-    u32(RES),
+    u32(RESOLUTION),
     xdr.ScVal.scvVec([assetScVal(CURRENCY)]),
     xdr.ScVal.scvString(`Reflector FX on Stellar mainnet (${MAINNET.oracle})`),
   ], "mirror");
-  const cover = await deploy(issuer, dep.coverWasmHash, [
+  const markets = await deploy(issuer, dep.marketsWasmHash, [
     new Address(token).toScVal(),
     new Address(mirror).toScVal(),
-    u32(Number(FEE_BPS)),
+    i128(UNIT), // smallest stake
+    u32(FEE_BPS),
     new Address(feeTo.publicKey()).toScVal(),
-  ], "cover");
-  Object.assign(run.contracts, { token, mirror, cover, coverWasmHash: dep.coverWasmHash, mirrorWasmHash: dep.mirrorWasmHash });
-  say(`mirror oracle ${mirror}`);
-  say(`cover contract ${cover} ${dim("(same WASM as the shared deployment)")}`);
+  ], "markets");
+  Object.assign(run.contracts, { token, mirror, markets, marketsWasmHash: dep.marketsWasmHash, mirrorWasmHash: dep.mirrorWasmHash });
+  say(`mirror oracle    ${mirror}`);
+  say(`markets contract ${markets} ${dim("(same WASM as the shared deployment)")}`);
 
   step(`3. Today's USD/${CURRENCY} rate, from Reflector on Stellar mainnet`);
   const now0 = (Date.now() / 1000) | 0;
   const relay = (since) => relayOnce({
-    mirror, keypair: relayer, codes: [CURRENCY], since, records: 6,
+    mirror, keypair: stranger, codes: [CURRENCY], since, records: 6,
     log: () => {}, warn: (m) => say(dim(`mainnet read retry: ${m.trim()}`)),
   });
   let spot;
   for (let i = 0; !spot; i++) {
-    await relay(now0 - 3 * RES);
+    await relay(now0 - 3 * RESOLUTION);
     spot = await read(TESTNET, mirror, "lastprice", assetScVal(CURRENCY));
     if (!spot) {
       if (i >= 20) throw new Error(`mainnet Reflector has no ${CURRENCY} price from the last 15 minutes`);
@@ -106,104 +102,92 @@ async function main() {
       await sleep(30_000);
     }
   }
-  const p = BigInt(spot.price); // USD per 1 unit of the currency, 14 decimals
-  say(`1 USD = ${rate(p)} ${CURRENCY} at ${fmtTime(Number(spot.timestamp))}, copied to the mirror`);
+  say(`1 USD = ${rate(spot.price)} ${CURRENCY} at ${fmtTime(Number(spot.timestamp))}, copied to the mirror`);
 
-  step("4. Two series, an offer on each, and the buyer's cover");
-  const nowTs = (Date.now() / 1000) | 0;
-  const closeAt = nowTs + 90;
-  const settleAt = Math.ceil(closeAt / RES) * RES; // one 5-minute period, after trading closes
-  // "USD/CUR below R" pays when the oracle's USD-per-CUR price is above 1/R.
-  const series = [
-    { name: "A", label: "rate stays below +0.1%", strike: (p * 1000n) / 1001n, premium: 6n * UNIT },
-    { name: "B", label: "rate falls more than 0.1%", strike: (p * 1000n) / 999n, premium: 1n * UNIT },
-  ];
-  for (const s of series) {
-    const r = await invoke(TESTNET, cover, buyer, "create_series", seriesParams({
-      currency: CURRENCY, strike: s.strike, payout: PAYOUT, closeAt, settleAt,
-      records: 1, minRecords: 1, // one period keeps the demo short; real series average more
-    }));
-    s.id = Number(r.value);
-    note(`create_series_${s.name}`, r.hash);
-    say(`series ${s.name}: pays 10 TUSD per contract if USD/${CURRENCY} < ${rate(s.strike)} at ${fmtTime(settleAt)} ${dim(`(${s.label})`)}`);
-  }
-  for (const s of series) {
-    const o = await invoke(TESTNET, cover, seller, "offer", addr(seller), u64(s.id), i128(s.premium), u32(OFFERED));
-    s.offer = Number(o.value);
-    note(`offer_${s.name}`, o.hash);
-    say(`seller offers ${OFFERED} contracts of ${s.name} at ${tusdFmt(s.premium)} TUSD and locks ${OFFERED * 10} TUSD`);
-  }
-  for (const s of series) {
-    note(`buy_${s.name}`, (await invoke(TESTNET, cover, buyer, "buy", addr(buyer), u64(s.offer), u32(Number(BOUGHT)))).hash);
-    say(`buyer buys ${BOUGHT} of ${s.name} for ${tusdFmt(s.premium * BOUGHT)} TUSD; if it pays: ${tusdFmt(PAYOUT * BOUGHT)} TUSD`);
-  }
-  say(`trading closes ${fmtTime(closeAt)}. The contract now holds ${tusdFmt(await balance(token, cover))} TUSD (collateral + premiums)`);
+  step("4. One market, three hidden picks");
+  const closeAt = ((Date.now() / 1000) | 0) + 100;
+  const settleAt = Math.ceil(closeAt / RESOLUTION) * RESOLUTION;
+  // A hair off today's price, so that a price that doesn't move is not a tie.
+  const strike = (BigInt(spot.price) * 9999n) / 10_000n;
+  const created = await invoke(TESTNET, markets, stranger, "create_market", marketParams({
+    currency: CURRENCY, strike, closeAt, settleAt,
+    records: 1, minRecords: 1, // one period keeps the demo short; the shared markets average six
+  }));
+  const id = Number(created.value);
+  note("create_market", created.hash);
+  say(`will USD/${CURRENCY} be below or above ${rate(strike)} at ${fmtTime(settleAt)}?`);
+  await Promise.all(players.map(async (p) => {
+    const bet = await placeBet(markets, p.key, { id, closeAt }, p.side, p.stake);
+    note(`bet_${p.name}`, bet.hash);
+    p.bet = Number(bet.value);
+  }));
+  for (const p of players) say(`${p.name.padEnd(4)} bets ${tusdFmt(p.stake)} TUSD on a hidden pick`);
 
-  step(`5. Waiting for the ${fmtTime(settleAt)} price, plus the 10-minute settlement delay`);
+  step("5. Peek at the picks before betting closes");
+  const [open] = await loadMarkets(markets, [id]);
+  const sealed = await loadMarketBets(markets, open);
+  say(`everything the chain knows: a pool of ${tusdFmt(open.pool)} TUSD, ${open.bets} bets, and seals like this one:`);
+  say(dim(`${Buffer.from(sealed[0].sealed).toString("utf8").split("\n").slice(1, 3).join("").slice(0, 88)}…`));
+  const round = await sealRound(closeAt);
+  if (await drandKey(round)) throw new Error("the key was out before betting closed");
+  say(`✓ the key that opens them is drand's signature for round ${round}; drand was asked, and it doesn't exist yet`);
+  const guess = await read(TESTNET, markets, "open", u64(id), u32(sealed[0].id), xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Stronger")]), xdr.ScVal.scvBytes(randomBytes(32)))
+    .then(() => "", (e) => e.message);
+  if (!guess.includes("#108")) throw new Error(`opening a pick early should be refused, got: ${guess || "success"}`);
+  say("✓ the contract refuses to open any pick while betting is open");
+
+  step(`6. Betting closes at ${fmtTime(closeAt)}; a stranger opens every pick`);
+  await sleep(Math.max(0, (closeAt + SEAL_MARGIN + 8) * 1000 - Date.now()));
+  for (const b of sealed) {
+    const { side, hash } = await openBet(markets, stranger, b);
+    const p = players.find((x) => x.key.publicKey() === b.user);
+    note(`open_${p.name}`, hash);
+    if (side !== p.side) throw new Error(`${p.name}'s pick opened as ${side}`);
+    say(`${p.name.padEnd(4)} had picked ${side.toLowerCase()} ${dim("(the contract checked it against the hash)")}`);
+  }
+
+  step(`7. Waiting for the ${fmtTime(settleAt)} price, plus the 10-minute settlement delay`);
   const settleFrom = settleAt + SETTLE_DELAY + 5;
   while (Date.now() / 1000 < settleFrom || Number(await read(TESTNET, mirror, "last_timestamp")) < settleAt) {
-    await relay(settleAt - RES).catch((e) => say(dim(`relay retry: ${e.message}`)));
+    await relay(settleAt - RESOLUTION).catch((e) => say(dim(`relay retry: ${e.message}`)));
     const left = Math.max(0, Math.ceil((settleFrom - Date.now() / 1000) / 60));
     const last = await read(TESTNET, mirror, "lastprice", assetScVal(CURRENCY));
-    say(dim(`${left ? `~${left} min left` : "waiting for the mainnet price"}; latest USD/${CURRENCY} ${rate(BigInt(last.price))} at ${fmtTime(Number(last.timestamp))}`));
+    say(dim(`${left ? `~${left} min left` : "waiting for the mainnet price"}; latest USD/${CURRENCY} ${rate(last.price)} at ${fmtTime(Number(last.timestamp))}`));
     await sleep(60_000);
   }
 
-  step("6. Settle on the oracle price, then pay out");
+  step("8. Settle on the oracle price, and pay the winners");
+  const settled = await retry(() => invoke(TESTNET, markets, stranger, "settle", u64(id)), "settle");
+  note("settle", settled.hash);
+  const [m] = await loadMarkets(markets, [id]);
+  say(`USD/${CURRENCY} was ${rate(m.settlePrice)} against ${rate(strike)}: ${bold(m.outcome === "Void" ? "a tie, so everyone is refunded" : `the currency is ${m.outcome.toLowerCase()}`)}`);
   const mainnetPrice = await read(MAINNET, MAINNET.oracle, "price", assetScVal(CURRENCY), u64(settleAt));
-  for (const s of series) {
-    const r = await retry(() => invoke(TESTNET, cover, relayer, "settle", u64(s.id)), "settle");
-    s.outcome = r.value[0];
-    note(`settle_${s.name}`, r.hash);
-    const info = await read(TESTNET, cover, "series", u64(s.id));
-    s.settlePrice = BigInt(info.settle_price);
-    say(`series ${s.name}: USD/${CURRENCY} was ${rate(s.settlePrice)} vs ${rate(s.strike)} → ${bold(s.outcome)}`);
-  }
-  if (mainnetPrice && BigInt(mainnetPrice.price) === series[0].settlePrice) {
-    say(`✓ the settlement price equals mainnet Reflector's ${CURRENCY} price for ${fmtTime(settleAt)}`);
-  } else {
+  if (!mainnetPrice || BigInt(mainnetPrice.price) !== m.settlePrice) {
     throw new Error("the mirrored settlement price does not match mainnet Reflector");
   }
-
-  for (const s of series) {
-    if (s.outcome === "Triggered") {
-      const c = await invoke(TESTNET, cover, relayer, "claim", addr(buyer), u64(s.offer));
-      note(`claim_${s.name}`, c.hash);
-      say(`buyer is paid ${tusdFmt(c.value)} TUSD from series ${s.name} ${dim("(anyone can trigger this; the money only goes to the buyer)")}`);
-    } else if (s.outcome === "NotTriggered") {
-      const refused = await read(TESTNET, cover, "claim", addr(buyer), u64(s.offer)).then(() => false, () => true);
-      if (!refused) throw new Error(`series ${s.name} did not pay, but a claim would succeed`);
-      say(`series ${s.name} did not pay: a claim is refused, the seller keeps the premium`);
-    }
-    const w = await invoke(TESTNET, cover, relayer, "withdraw", u64(s.offer));
-    note(`withdraw_${s.name}`, w.hash);
-    say(`seller withdraws ${tusdFmt(w.value)} TUSD from series ${s.name}`);
-  }
-
-  step("7. Check every balance");
-  let buyerWant = 100n * UNIT;
-  let sellerWant = 1000n * UNIT;
-  let feeWant = 0n;
-  for (const s of series) {
-    const premiums = s.premium * BOUGHT;
-    const fee = (premiums * FEE_BPS) / 10_000n;
-    if (s.outcome === "Void") continue; // everyone gets their money back
-    buyerWant -= premiums;
-    sellerWant += premiums - fee;
-    feeWant += fee;
-    if (s.outcome === "Triggered") {
-      buyerWant += PAYOUT * BOUGHT;
-      sellerWant -= PAYOUT * BOUGHT;
+  say(`✓ that equals mainnet Reflector's ${CURRENCY} price for ${fmtTime(settleAt)}`);
+  for (const p of players) {
+    p.owed = payoutOf(m, { stake: p.stake, pick: p.side }, FEE_BPS);
+    if (p.owed === 0n) {
+      const refused = await read(TESTNET, markets, "claim", u64(id), u32(p.bet)).then(() => false, () => true);
+      if (!refused) throw new Error(`${p.name} lost, but a claim would succeed`);
+      say(`${p.name.padEnd(4)} lost ${tusdFmt(p.stake)} TUSD; a claim is refused`);
+    } else {
+      const c = await invoke(TESTNET, markets, stranger, "claim", u64(id), u32(p.bet));
+      note(`claim_${p.name}`, c.hash);
+      say(`${p.name.padEnd(4)} is paid ${tusdFmt(c.value)} TUSD without lifting a finger`);
     }
   }
-  const got = {
-    buyer: await balance(token, buyer.publicKey()),
-    seller: await balance(token, seller.publicKey()),
-    fee: await balance(token, feeTo.publicKey()),
-    contract: await balance(token, cover),
-  };
-  const want = { buyer: buyerWant, seller: sellerWant, fee: feeWant, contract: 0n };
+
+  step("9. Check every balance");
+  const want = Object.fromEntries(players.map((p) => [p.name, START - p.stake + p.owed]));
+  const paid = players.reduce((sum, p) => sum + p.owed, 0n);
+  want.fee = m.pool - paid;
+  want.contract = 0n;
+  const who = { ...Object.fromEntries(players.map((p) => [p.name, p.key.publicKey()])), fee: feeTo.publicKey(), contract: markets };
+  const got = {};
   for (const k of Object.keys(want)) {
+    got[k] = await balance(token, who[k]);
     const ok = got[k] === want[k];
     say(`${ok ? "✓" : "✗"} ${k.padEnd(8)} ${tusdFmt(got[k]).padStart(8)} TUSD${ok ? "" : ` (expected ${tusdFmt(want[k])})`}`);
     if (!ok) throw new Error(`${k} balance is wrong`);
@@ -211,18 +195,18 @@ async function main() {
 
   Object.assign(run, {
     finishedAt: new Date().toISOString(),
-    settleAt: fmtTime(settleAt),
-    series: series.map((s) => ({
-      name: s.name, id: s.id, offer: s.offer, strike: String(s.strike), premium: String(s.premium),
-      outcome: s.outcome, settlePrice: String(s.settlePrice),
-    })),
+    market: {
+      id, strike: String(strike), closeAt: fmtTime(closeAt), settleAt: fmtTime(settleAt),
+      outcome: m.outcome, settlePrice: String(m.settlePrice),
+    },
+    bets: players.map((p) => ({ player: p.name, account: p.key.publicKey(), pick: p.side, stake: tusdFmt(p.stake), paid: tusdFmt(p.owed) })),
     balances: Object.fromEntries(Object.entries(got).map(([k, v]) => [k, tusdFmt(v)])),
   });
   const stamp = run.startedAt.slice(0, 16).replace(":", "");
   const out = new URL(`../deployments/demo-${stamp}.json`, import.meta.url);
   writeFileSync(out, JSON.stringify(run, null, 2) + "\n");
   console.log(bold("\nDEMO PASSED.") + ` Every transaction is on testnet; hashes are in ${out.pathname}`);
-  console.log(`For example: ${txLink(run.txs.settle_A)}\n`);
+  console.log(`For example, Ana's hidden bet: ${txLink(run.txs.bet_Ana)}\n`);
 }
 
 // ---------- helpers ----------
@@ -315,9 +299,6 @@ function say(s) {
 }
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
-}
-function addr(kp) {
-  return new Address(kp.publicKey()).toScVal();
 }
 function short(kp) {
   return kp.publicKey().slice(0, 6) + "…";

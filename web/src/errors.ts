@@ -1,4 +1,4 @@
-import { COVER_ERRORS } from "@fx-markets/client";
+import { MARKET_ERRORS } from "@fx-markets/client";
 
 const NOT_ENOUGH = "This account doesn't have enough test dollars for that.";
 const TOKEN_BALANCE_TOO_LOW = 10;
@@ -16,12 +16,12 @@ export function explain(e: unknown): string {
   if (text.startsWith("drip") && code === 2) {
     return "This account already collected test dollars. It can collect again 24 hours after the last time.";
   }
-  // Paying in calls the token contract, whose code 10 differs from the cover contract's.
-  if (/^(buy|offer)/.test(text) && code === TOKEN_BALANCE_TOO_LOW) return NOT_ENOUGH;
-  const known = (COVER_ERRORS as Record<number, string>)[code];
+  if (text.startsWith("bet") && code === TOKEN_BALANCE_TOO_LOW) return NOT_ENOUGH;
+  const known = MARKET_ERRORS[code];
   if (known) return known;
+  if (/too early to decrypt/i.test(text)) return "This pick is still sealed. Try again in a minute.";
   if (/failed to fetch|network|timeout|\b50\d\b|\b429\b|queue full/i.test(text)) {
-    return "Stellar's testnet didn't answer. Check your connection and try again.";
+    return "The network didn't answer. Check your connection and try again.";
   }
   return `That didn't go through: ${text.split("\n")[0]}`;
 }

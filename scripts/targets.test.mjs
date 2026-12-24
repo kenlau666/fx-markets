@@ -1,22 +1,25 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { stockTargets } from "./targets.mjs";
+import { marketTimes } from "./targets.mjs";
 
 const at = (iso) => Date.parse(iso) / 1000;
-const times = (iso) => stockTargets(at(iso)).map((t) => new Date(t.settleAt * 1000).toISOString().slice(0, 16));
+const times = (iso) => marketTimes(at(iso)).map((t) => new Date(t * 1000).toISOString().slice(0, 13));
 
-test("one series settles in 1-2 days, one on a Friday 3-10 days away", () => {
-  assert.deepEqual(times("2026-12-24T03:00:00Z"), ["2026-12-25T12:00", "2027-01-01T12:00"]);
-  assert.deepEqual(times("2026-12-24T12:00:00Z"), ["2026-12-25T12:00", "2027-01-01T12:00"]);
-  assert.deepEqual(times("2026-12-24T12:00:01Z"), ["2026-12-26T12:00", "2027-01-01T12:00"]);
-  assert.deepEqual(times("2026-12-29T12:00:00Z"), ["2026-12-30T12:00", "2027-01-01T12:00"]);
+test("a market today, one tomorrow and one on a Friday", () => {
+  assert.deepEqual(times("2027-01-12T03:00:00Z"), ["2027-01-12T06", "2027-01-13T12", "2027-01-15T12"]);
+  assert.deepEqual(times("2027-01-12T04:00:00Z"), ["2027-01-12T06", "2027-01-13T12", "2027-01-15T12"]);
+  assert.deepEqual(times("2027-01-12T04:00:01Z"), ["2027-01-12T12", "2027-01-13T12", "2027-01-15T12"]);
 });
 
-test("the two never collide, and are always on an oracle period", () => {
-  for (let t = at("2027-01-01T00:00:00Z"), i = 0; i < 24 * 14; i++, t += 3600) {
-    const [soon, week] = stockTargets(t);
-    assert.ok(soon.settleAt - t >= 86_400 && soon.settleAt - t < 2 * 86_400);
-    assert.ok(week.settleAt - t >= 3 * 86_400 && week.settleAt - t < 10 * 86_400);
-    assert.equal(soon.settleAt % 300, 0);
+test("weekends, Christmas and New Year's Day are skipped", () => {
+  assert.deepEqual(times("2026-12-24T17:00:00Z"), ["2026-12-28T00", "2026-12-28T12", "2027-01-08T12"]);
+  assert.deepEqual(times("2027-01-15T17:00:00Z"), ["2027-01-18T00", "2027-01-18T12", "2027-01-22T12"]);
+});
+
+test("times are distinct, in the future and on an oracle period", () => {
+  for (let t = at("2026-12-20T00:00:00Z"), i = 0; i < 24 * 30; i++, t += 3600) {
+    const all = marketTimes(t);
+    assert.equal(new Set(all).size, all.length);
+    assert.ok(all.every((s) => s >= t + 7200 && s % 300 === 0 && s < t + 30 * 86_400));
   }
 });

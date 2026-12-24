@@ -7,7 +7,6 @@
     "relay": "node relay.mjs",
     "relay:once": "node relay.mjs --once",
     "verify": "node verify.mjs",
-    "e2e": "node e2e.mjs",
     "keep": "node keep.mjs",
     "test": "node --test"
   },

@@ -1,19 +1,19 @@
 # Agent instructions
 
-fx-markets is a Stellar (Soroban) project: fixed-payout currency cover settled on Reflector FX prices. Read `README.md` first for what it does and what is live on testnet.
+fx-markets is a Stellar (Soroban) project: a private prediction market on currencies. Picks are timelock-encrypted until betting closes and settle on Reflector FX prices. Read `README.md` first for what it does and what is live on testnet.
 
 ## Layout
 
 ```text
-contracts/cover           the cover contract (Rust, #![no_std]); no admin
+contracts/markets         the markets contract (Rust, #![no_std]); no admin
 contracts/mirror-oracle   Reflector-compatible oracle on testnet, written by the relayer
 contracts/faucet          pays 1,000 TUSD per account per day from its own balance; no admin
-client/                   ESM + JSDoc types, shared by scripts/ and web/: RPC, contract types, pricing
+client/                   ESM + JSDoc types, shared by scripts/ and web/: sealing, RPC, contract types
 web/                      the app (React, Vite, TypeScript); reads chain storage directly, no backend
-scripts/                  Node 22 scripts: demo, keep, relay, verify, e2e; lib.mjs relays prices
+scripts/                  Node 22 scripts: demo, keep, relay, verify; lib.mjs relays prices
 package.json              npm workspaces, and shortcuts: `npm run app`, `demo`, `verify`, `test`
 deployments/testnet.json  every deployed contract ID; read IDs from here, don't hard-code new ones
-deployments/e2e-*.json    tx hashes from end-to-end runs (evidence, never edit by hand)
+deployments/*-<time>.json tx hashes from end-to-end runs (evidence, never edit by hand)
 ```
 
 ## Build and test
@@ -35,26 +35,28 @@ Use `stellar contract build`, not `cargo build --target wasm32v1-none`: it appli
 
 | Command (in `scripts/`) | Keys needed | What it does |
 |---|---|---|
-| `npm run demo` | none | The judge-facing demo (also runs from the repo root). Deploys its own token, mirror and cover from the WASM hashes in `deployments/testnet.json`, settles two series on real mainnet prices (~15 min), and checks every balance. Exit 1 on any mismatch. |
+| `npm run demo` | none | The judge-facing demo (also runs from the repo root). Deploys its own token, mirror and markets from the WASM hashes in `deployments/testnet.json`, runs one market with three hidden picks on a real mainnet price (~15 min), and checks every balance. Exit 1 on any mismatch. |
 | `npm run verify` | none | Compares every mirrored price with mainnet Reflector. Exit 0 = pass, 1 = mismatch, 2 = nothing could be compared (relayer not running). |
 | `npm run relay` | `RELAYER_SECRET` | Copies mainnet Reflector FX prices to the testnet mirror, every minute. |
-| `npm run keep` | `RELAYER_SECRET`, `KEEPER_SECRET` | One pass of the hosted job (`.github/workflows/keep.yml`, every 10 minutes): relay, settle what is due, withdraw the keeper's money, keep cover on sale. Safe to repeat. Exit 1 if the mirror is still stale afterwards. |
-| `npm run e2e` | `ISSUER_SECRET`, `RELAYER_SECRET` | Runs one full cover on testnet (about 30 minutes) with fresh throwaway accounts and writes `deployments/e2e-*.json`. |
+| `npm run keep` | `RELAYER_SECRET`, `KEEPER_SECRET` | One pass of the hosted job (`.github/workflows/keep.yml`, every 10 minutes): relay prices, open sealed picks, settle, pay winners, open new markets with house money on both sides. Safe to repeat. Exit 1 if the mirror is still stale afterwards. |
 
 ## Keys and what each can do on testnet
 
 - `fx-relayer`: the mirror oracle's admin. **It can write any price**, so settlement trusts it. `npm run verify` is how anyone checks it against mainnet.
-- `fxdev`: issuer of the TUSD test token (can mint any amount), deployer, and fee receiver. It has no power over the cover contract: no admin function exists.
-- `fx-keeper`: an ordinary seller holding TUSD. It has no special rights in any contract.
+- `fxdev`: issuer of the TUSD test token (can mint any amount), deployer, and fee receiver. It has no power over the markets contract: no admin function exists.
+- `fx-keeper`: an ordinary bettor holding TUSD. It has no special rights in any contract.
 - `fx-relayer` and `fx-keeper` are also GitHub Actions secrets, for `keep.yml`. `fxdev` is not, and must not be.
 - Keys live in the `stellar` CLI keystore (`stellar keys show <name>`). Never write a secret into a file in this repo.
 
 ## Rules for changes
 
-- **Money must balance.** Every test that settles a series ends with the contract's token balance at exactly 0. Keep it that way when changing payouts or fees.
-- Sold collateral belongs to buyers once a series triggers. `withdraw` must never return it, and `cancel` only releases unsold contracts before settlement.
-- Encode and decode contract types only in `client/cover.mjs`. Struct fields must be in byte order, or the network rejects the call.
-- The token's error codes overlap the cover contract's (10 is "balance too low" in one, "already settled" in the other). `web/src/errors.ts` tells them apart by method.
-- Every check in a contract should have a test that fails without it. Before adding a check, add that test. A mutation run (break each check, run `cargo test`) caught all 41 on 23 Dec.
-- A deployed contract is immutable: after changing a contract, redeploy, update `deployments/testnet.json` (including `coverWasmHash` / `mirrorWasmHash`, which the demo deploys from) and the README, and run `npm run e2e` and `npm run demo` again for fresh evidence.
+- **A pick must never leave the bettor's machine unsealed before betting closes.** Not to an RPC node in a simulation, not in a log, an event, an error or a URL. Only `client/seal.mjs` handles salts.
+- The commitment layout is shared by `commitment_hash` in Rust and `commitmentHash` in `client/seal.mjs`. Both test the same vector; change them together or not at all.
+- **Money must balance.** A settled market whose bets are all claimed leaves the contract holding 0, apart from rounding dust. A winner never gets back less than the stake.
+- Bets close before the first averaged price, and seals open `SEAL_MARGIN` seconds after bets close. Keep both gaps.
+- Encode and decode contract types only in `client/markets.mjs`. Struct fields must be in byte order, or the network rejects the call.
+- The markets contract's error codes start at 101, so they can't be confused with the token's (10 is "balance too low"). The faucet's start at 1.
+- `drand-client` uses `@noble/hashes` v1 without declaring it. `client/package.json` declares it, so that npm puts v1 at the top level. Don't remove it.
+- Every check in a contract should have a test that fails without it. Before adding a check, add that test. A mutation run (break each check, run `cargo test`) caught all 68 on 24 Dec.
+- A deployed contract is immutable: after changing a contract, redeploy, update `deployments/testnet.json` (including `marketsWasmHash` / `mirrorWasmHash`, which the demo deploys from) and the README, and run `npm run demo` again for fresh evidence.
 - Uploaded WASM expires on testnet. Extend it before a deadline: `stellar contract extend --wasm-hash <hash> --ledgers-to-extend 1000000 --source fxdev --network testnet`.

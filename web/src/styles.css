@@ -1,13 +1,12 @@
-/* Banknote inks on mint paper: green-black for text, violet for cover, rose for loss. */
+/* Banknote inks on mint paper: green-black for text, violet for actions, rose for problems. */
 :root {
   --paper: #e6efea;
   --sheet: #f7fbf9;
   --ink: #0f3330;
   --soft: #456862;
   --line: #b3c9c1;
-  --cover: #5a35a8;
-  --cover-pale: #d9d0ee;
-  --loss: #ad2a4c;
+  --accent: #5a35a8;
+  --accent-pale: #d9d0ee;
   color-scheme: light;
   font-family: "Familjen Grotesk Variable", "Helvetica Neue", sans-serif;
   font-size: 17px;
@@ -24,12 +23,12 @@ ul { list-style: none; }
 h1 { font-size: 2.6rem; line-height: 1.15; font-weight: 600; letter-spacing: -0.02em; }
 h2 { font-size: 1.3rem; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; }
 h3 { font-size: 1.05rem; font-weight: 600; }
-a { color: var(--cover); text-underline-offset: 3px; }
+a { color: var(--accent); text-underline-offset: 3px; }
 strong { font-weight: 650; }
 dd, input, .sentence, .tick, figcaption, .purse { font-variant-numeric: tabular-nums; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .hint { font-size: 0.88rem; color: var(--soft); }
-:focus-visible { outline: 3px solid var(--cover); outline-offset: 3px; border-radius: 3px; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
 
 /* ---- controls ---- */
 button, input, select { font: inherit; color: inherit; }
@@ -37,9 +36,9 @@ button {
   padding: 0.6em 1.1em; border: 1.5px solid var(--ink); border-radius: 6px;
   background: none; font-weight: 600; cursor: pointer;
 }
-button.primary { border-color: var(--cover); background: var(--cover); color: #fff; }
+button.primary { border-color: var(--accent); background: var(--accent); color: #fff; }
 button.primary:hover:not(:disabled) { background: #482a8a; }
-button.link { padding: 0; border: 0; color: var(--cover); font-weight: inherit; text-decoration: underline; text-underline-offset: 3px; }
+button.link { padding: 0; border: 0; color: var(--accent); font-weight: inherit; text-decoration: underline; text-underline-offset: 3px; }
 button:disabled { opacity: 0.45; cursor: default; }
 .field { display: grid; gap: 4px; }
 .field span { font-size: 0.92rem; color: var(--soft); }
@@ -52,68 +51,39 @@ button:disabled { opacity: 0.45; cursor: default; }
 .name { font-size: 1.15rem; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); text-decoration: none; }
 .bar nav { display: flex; gap: 22px; }
 .bar nav a { color: var(--soft); text-decoration: none; padding-bottom: 3px; border-bottom: 2px solid transparent; }
-.bar nav a[aria-current] { color: var(--ink); border-color: var(--cover); }
+.bar nav a[aria-current] { color: var(--ink); border-color: var(--accent); }
 .purse { margin-left: auto; font-size: 0.94rem; }
 .status { position: fixed; z-index: 1; inset: auto 16px 20px; display: grid; justify-items: center; pointer-events: none; }
 .status p { padding: 12px 18px; border-radius: 6px; border: 1.5px solid currentColor; pointer-events: auto; }
-.working, .good { background: var(--cover-pale); }
+.working, .good { background: var(--accent-pale); }
 .bad, .problem { background: #f4d9df; color: #7c1b35; }
 .problem { padding: 10px 14px; border-radius: 6px; margin-bottom: 20px; }
 main { padding-top: 16px; }
 .loading, .empty { padding: 40px 0; font-size: 1.1rem; color: var(--soft); }
 
-/* ---- the sentence you fill in ---- */
-.sentence { padding-top: 40px; font-size: clamp(1.9rem, 5vw, 3.5rem); line-height: 1.24; max-width: 19em; text-wrap: balance; }
-.blank { color: var(--cover); border: 0; border-bottom: 3px solid var(--cover); border-radius: 0; background: none; }
-select.blank { appearance: none; padding: 0; cursor: pointer; field-sizing: content; max-width: 100%; }
-select.blank:hover, .blank.money:hover { background: var(--cover-pale); }
-select.blank option { font-size: 1rem; color: var(--ink); }
-.blank.money { display: inline-flex; }
-.blank, .blank.money input { line-height: 1.15; }
-.blank.money input { border: 0; padding: 0; background: none; color: inherit; outline: none; appearance: textfield; -moz-appearance: textfield; }
-.blank.money input::-webkit-inner-spin-button { display: none; }
-.blank.money:focus-within { outline: 3px solid var(--cover); outline-offset: 3px; border-radius: 3px; }
-.today { margin: 18px 0 30px; max-width: 42em; font-size: 1.12rem; color: var(--soft); }
-
-/* ---- chart and ticket ---- */
-.desk { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 36px; align-items: start; }
-.payoff svg { display: block; width: 100%; height: auto; }
-.payoff text { font-size: 15px; fill: var(--ink); }
-.payoff .quiet { fill: var(--soft); }
-.payoff .zone { fill: var(--cover); font-weight: 650; paint-order: stroke; stroke: var(--paper); stroke-width: 6px; }
-.engraving { fill: none; stroke: var(--cover); stroke-width: 0.7; opacity: 0.38; }
-.axis { stroke: var(--ink); stroke-width: 1.5; }
-.strike { stroke: var(--cover); stroke-width: 1.5; stroke-dasharray: 3 4; }
-.with, .without { fill: none; stroke-width: 4; stroke-linecap: round; }
-.with { stroke: var(--cover); }
-.without { stroke: var(--loss); stroke-width: 2.5; }
-.difference { stroke: var(--ink); stroke-width: 1.5; }
-.dot-with { fill: var(--cover); stroke: var(--paper); stroke-width: 2.5; }
-.dot-without { fill: var(--loss); stroke: var(--paper); stroke-width: 2.5; }
-.payoff input[type="range"] { display: block; width: 100%; margin: 2px 0 14px; accent-color: var(--ink); cursor: ew-resize; }
-.outcomes { display: flex; flex-wrap: wrap; gap: 4px 32px; margin: 4px 0; }
-.outcomes strong { font-size: 1.7rem; letter-spacing: -0.02em; }
-.key-with strong { color: var(--cover); }
-.key-without strong { color: var(--loss); }
-
-.ticket { display: grid; gap: 14px; padding: 24px; border-radius: 4px; background: var(--sheet); border-top: 6px solid var(--cover); }
-.ticket fieldset { border: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
-.ticket legend { font-size: 0.92rem; color: var(--soft); }
-.ticket .hint { margin-top: -8px; }
+/* ---- markets ---- */
+.lede { margin: 10px 0 24px; max-width: 38em; font-size: 1.12rem; color: var(--soft); }
+.pickers { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
+.pickers button { padding: 0.35em 0.9em; }
+button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.desk { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 36px; align-items: start; }
+.list { display: grid; gap: 10px; }
+.list button { display: grid; gap: 2px; width: 100%; text-align: left; font-weight: 400; background: var(--sheet); border-color: var(--line); }
+.list button[aria-pressed="true"] { background: var(--sheet); color: inherit; border-color: var(--accent); box-shadow: inset 5px 0 var(--accent); }
+.ticket { display: grid; gap: 14px; padding: 24px; border-radius: 6px; background: var(--sheet); border-top: 6px solid var(--accent); }
+.sides { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sides button { padding: 0.9em; }
+.stakes { display: flex; gap: 8px; }
+.stakes button { flex: 1; padding: 0.4em 0; }
 dl { display: grid; gap: 6px; }
 dl div { display: flex; justify-content: space-between; gap: 16px; }
 dt { color: var(--soft); }
 dd { font-weight: 650; }
-dd.loss { color: var(--loss); }
+.seals { display: grid; gap: 6px; font-size: 0.92rem; }
+.seals li { display: flex; justify-content: space-between; gap: 12px; }
+.section { margin-top: 48px; }
 
-.facts { margin-top: 64px; padding-top: 24px; border-top: 1.5px solid var(--line); }
-.facts ul { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 48px; margin-top: 14px; }
-
-/* ---- sell and my cover ---- */
-.lede { margin: 10px 0 28px; max-width: 38em; font-size: 1.12rem; color: var(--soft); }
-.sell { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 36px; align-items: start; margin-bottom: 52px; }
-.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-.terms { display: grid; gap: 16px; }
+/* ---- my bets ---- */
 .rows { margin-top: 16px; border-top: 1.5px solid var(--line); }
 .rows li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 32px; padding: 18px 0; border-bottom: 1.5px solid var(--line); }
 .rows li > div:first-child { flex: 1 1 380px; }
@@ -124,13 +94,8 @@ footer { margin-top: 72px; padding-top: 20px; border-top: 1.5px solid var(--line
 
 @media (max-width: 860px) {
   #root { padding: 0 18px 40px; }
-  .desk, .sell { grid-template-columns: minmax(0, 1fr); }
-  .facts ul { grid-template-columns: 1fr; }
-  .payoff text { font-size: 19px; }
-  .sentence { padding-top: 16px; }
+  .desk { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 520px) {
-  .fields { grid-template-columns: 1fr; }
-  .payoff text { font-size: 25px; }
   .purse { margin-left: 0; width: 100%; }
 }
