@@ -127,17 +127,22 @@ function ClosedTicket({ market: m, bets, account, busy, now, act }: Props) {
           )}
         </li>
         <li className={settled ? "done" : due ? "now" : ""}>
-          {settled ? `Settled on the average of ${m.records === 1 ? "one Reflector price" : `${m.records} Reflector prices`}`
-            : `Settles after ${dayTime(m.settleAt + SETTLE_DELAY)}`}
+          {settled ? settledOn(m) : `Settles after ${dayTime(m.settleAt + SETTLE_DELAY)}`}
           {account && due && !settled && <button disabled={busy} onClick={settle}>Settle it now</button>}
         </li>
         <li className={settled ? "done" : ""}>
-          Winners {settled ? "get" : "will get"} their stake back plus the losing stakes, less {FEE_BPS / 100}% of the winnings
+          {m.outcome === "Void" ? "Everyone gets their stake back"
+            : `Winners ${settled ? "get" : "will get"} their stake back plus the losing stakes, less ${FEE_BPS / 100}% of the winnings`}
         </li>
       </ol>
       <p className="hint">Our keeper does each step. If it is late, anyone can.</p>
     </section>
   );
+}
+
+function settledOn(m: Market) {
+  if (m.settlePrice === 0n) return "Called off: no price arrived in time";
+  return m.records === 1 ? "Settled on Reflector's price at settlement time" : `Settled on the average of ${m.records} Reflector prices`;
 }
 
 export function Outcome({ market: m }: { market: Market }) {
