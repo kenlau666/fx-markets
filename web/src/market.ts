@@ -3,6 +3,7 @@ import {
   TESTNET, type Bet, type Market, type Side, assetScVal, loadMarketBets, loadMarkets, loadUserBets, read, toRate,
 } from "@fx-markets/client";
 import { CURRENCIES, MARKETS, MIRROR } from "./config";
+import type { History } from "./rates";
 
 const RECENT_MARKETS = 200;
 
@@ -11,7 +12,10 @@ export interface Spot {
   at: number;
 }
 export interface World {
+  /** The latest rate known for each currency. */
   spots: Record<string, Spot>;
+  /** When prices were last copied to testnet, where markets settle. */
+  copiedAt: number;
   /** Open and recent markets on the app's currencies, by ID. */
   markets: Map<number, Market>;
   /** This account's bets, newest first. */
@@ -31,10 +35,21 @@ export async function loadWorld(me: string | null): Promise<World> {
   const markets = await loadMarkets(MARKETS, [...ids]);
   return {
     spots,
+    copiedAt: Math.max(0, ...Object.values(spots).map((s) => s.at)),
     markets: new Map(markets.filter((m) => m.currency in CURRENCIES).map((m) => [m.id, m])),
     mine: mine.reverse(),
     loadedAt: Math.floor(Date.now() / 1000),
   };
+}
+
+/** Prefer mainnet's own price where it is newer than the copy on testnet. */
+export function withHistory(w: World, history: History): World {
+  const spots = { ...w.spots };
+  for (const [code, points] of Object.entries(history)) {
+    const last = points.at(-1);
+    if (last && last.at > (spots[code]?.at ?? 0)) spots[code] = last;
+  }
+  return { ...w, spots };
 }
 
 export const loadBetsIn = (m: Market) => loadMarketBets(MARKETS, m);

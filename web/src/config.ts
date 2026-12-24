@@ -17,5 +17,8 @@ export const CURRENCIES: Record<string, string> = {
   INR: "Indian rupee",
 };
 
+export const SYMBOLS: Record<string, string> = { BRL: "R$", MXN: "$", NGN: "₦", PHP: "₱", INR: "₹" };
+
+export const accountUrl = (id: string) => `https://stellar.expert/explorer/testnet/account/${id}`;
 export const contractUrl = (id: string) => `https://stellar.expert/explorer/testnet/contract/${id}`;
 export const txUrl = (hash: string) => `https://stellar.expert/explorer/testnet/tx/${hash}`;
