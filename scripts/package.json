@@ -7,9 +7,13 @@
     "relay": "node relay.mjs",
     "relay:once": "node relay.mjs --once",
     "verify": "node verify.mjs",
-    "e2e": "node e2e.mjs"
+    "e2e": "node e2e.mjs",
+    "keep": "node keep.mjs",
+    "test": "node --test"
   },
   "dependencies": {
+    "@fx-markets/client": "0.0.0",
     "@stellar/stellar-sdk": "^17.5.0"
-  }
+  },
+  "version": "0.0.0"
 }

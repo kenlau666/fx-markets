@@ -1,0 +1,31 @@
+# Hosts the relayer and the keeper: one pass every ten minutes. GitHub may start
+# scheduled runs late, so each pass also copies any older price that an open series
+# still needs (see scripts/keep.mjs).
+name: keep
+on:
+  schedule:
+    - cron: "4-54/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keep
+  cancel-in-progress: false
+
+jobs:
+  pass:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund -w scripts -w client
+      - run: node scripts/keep.mjs
+        env:
+          RELAYER_SECRET: ${{ secrets.RELAYER_SECRET }}
+          KEEPER_SECRET: ${{ secrets.KEEPER_SECRET }}

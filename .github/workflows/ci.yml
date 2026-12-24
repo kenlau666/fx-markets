@@ -20,15 +20,16 @@ jobs:
       - name: Contracts compile to WASM
         run: stellar contract build
 
-  scripts:
+  javascript:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: scripts
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      - run: npm ci
-      - run: for f in *.mjs; do node --check "$f"; done
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - name: Web app type-checks and builds
+        run: npm run build -w web
+      - run: for f in client/*.mjs scripts/*.mjs; do node --check "$f"; done

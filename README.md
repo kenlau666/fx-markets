@@ -2,7 +2,7 @@
 
 **Fixed-payout currency cover on Stellar.** Someone paid in dollars who spends in reais, pesos or naira can buy cover that pays a known amount if their currency moves against them. A seller locks the whole payout in the contract up front, and prices come from Reflector's FX oracle. Built for **Stellar Hacks: Full Orbit**.
 
-> Status: work in progress. The cover contract, the mirror oracle and the relayer are live on testnet, and a full cover has settled end to end. The web app is next.
+**Try it:** `npm run app` opens the web app on live testnet data, and `npm run demo` runs a whole cover from start to payout. Neither needs keys or a wallet.
 
 ## Who it's for: an example
 
@@ -38,6 +38,7 @@ The oracle reports USD per 1 unit of a currency, so "USD/BRL below 5.55" is stor
 | Cover contract | [`CA33MXGTQKBBLX43LG4QAJR3IV24EGQEOUTOKD6RCRZ26X375BSXM4MF`](https://stellar.expert/explorer/testnet/contract/CA33MXGTQKBBLX43LG4QAJR3IV24EGQEOUTOKD6RCRZ26X375BSXM4MF) |
 | TUSD (test USD, 7 decimals) | [`CDTE7HZGL4X4AK45CBW3QI4JTHMFTL7G6PMSIJWS37LY4MVWBJJ7XCH5`](https://stellar.expert/explorer/testnet/contract/CDTE7HZGL4X4AK45CBW3QI4JTHMFTL7G6PMSIJWS37LY4MVWBJJ7XCH5), issued by `GC5LVFOF…FBY4` |
 | Mirror oracle | [`CAHAQWNV6FOY6HPNZODX6246HVUNOWJEMBDTMCMCNRAIHZX2PXULPCRR`](https://stellar.expert/explorer/testnet/contract/CAHAQWNV6FOY6HPNZODX6246HVUNOWJEMBDTMCMCNRAIHZX2PXULPCRR) |
+| Test-dollar faucet | [`CC5UKZLCZ2GU2UX73ZN53WXBY6LE4VVB6B6FWZILPGUJQ4COAJIZO4CB`](https://stellar.expert/explorer/testnet/contract/CC5UKZLCZ2GU2UX73ZN53WXBY6LE4VVB6B6FWZILPGUJQ4COAJIZO4CB): 1,000 TUSD per account per day |
 | Mirrored source | Reflector FX oracle on mainnet, `CBKGPWGKSKZF52CFHMTRR23TBWTPMRDIYZ4O2P5VS65BMHYH4DXMCJZC` |
 | Currencies | BRL, MXN, ARS, COP, CLP, PEN, NGN, KES, ZAR, PHP, INR, TRY and more (USD per unit, 14 decimals, 5-minute periods) |
 
@@ -56,7 +57,8 @@ The earlier commit-reveal prediction market (`CAGLXAPS…LOZY`, 18 Dec) is retir
 | Cover contract | Real, deployed as above | Same code |
 | Prices | Mainnet Reflector prices, copied by our relayer into a mirror oracle | Reflector directly, no relayer |
 | Money | TUSD, a test token we issue | A real stablecoin such as USDC |
-| Who sells cover | Our scripts create test sellers | Anyone with stablecoins; pricing and liquidity are open questions |
+| Who sells cover | Anyone can. So there is always something to buy, our keeper sells 20 contracts per series at a rough model's price ([`client/pricing.mjs`](client/pricing.mjs)) | Anyone with stablecoins; pricing and liquidity are open questions |
+| Accounts | A throwaway account the app keeps in your browser | A wallet; not built yet |
 
 ## Why a mirror oracle
 
@@ -70,11 +72,21 @@ npm run verify
 
 `verify` needs no keys. It exits 0 if every mirrored price matches mainnet, 1 on any mismatch, and 2 if nothing could be compared (the relayer hasn't run in the last day). The mirror is only fresh while the relayer runs.
 
+The relayer is hosted as a scheduled GitHub Actions job, [`keep.yml`](.github/workflows/keep.yml), that runs one pass every ten minutes. GitHub sometimes starts scheduled jobs late. That delays the rate the app shows, but not what a cover settles on: each pass also fetches any older price an open series still needs, from mainnet's 24-hour history. The same job settles due series and keeps cover on sale.
+
 The mirror's read functions match Reflector v7 (`lastprice`, `price`, `prices`, `decimals`, `resolution`, `assets`, `last_timestamp`), so the cover contract points at the real Reflector oracle on mainnet without code changes.
 
 ## How to run
 
-**One command, no keys.** You need Node 22+ and an internet connection; no Rust, no Stellar CLI, no wallet:
+**The web app.** You need Node 22+; no wallet and no keys. It opens on <http://localhost:5173> and talks straight to Stellar testnet, with no server of ours in between:
+
+```sh
+npm run app
+```
+
+Say what you're paid, when, and what you spend. The chart shows what you'd end up with at any rate, with and without cover. "Create a test account" makes a testnet account in your browser with 1,000 test dollars, and then you can buy, sell, settle and claim for real on testnet.
+
+**The whole story in one command.** Also only Node 22+; no keys, no Rust, no Stellar CLI:
 
 ```sh
 npm run demo
@@ -94,14 +106,15 @@ To keep it short, the demo averages a single 5-minute period; real series averag
 
 ```sh
 cargo test                     # contract tests (Rust version pinned in rust-toolchain.toml)
+npm ci && npm test             # tests for the shared client, the scripts and the app
 stellar contract build         # WASM in target/wasm32v1-none/release/ (stellar CLI 30+)
 npm run verify                 # check the shared mirror against mainnet Reflector (no keys)
 ```
 
-**Our shared testnet deployment** (needs our keys: the relayer key, and the TUSD issuer key to hand out test tokens):
+**Our shared testnet deployment** (needs our keys; run from `scripts/` after `npm ci`):
 
 ```sh
-cd scripts && npm install
+RELAYER_SECRET=$(stellar keys show fx-relayer) KEEPER_SECRET=$(stellar keys show fx-keeper) npm run keep   # one pass of the hosted job
 RELAYER_SECRET=$(stellar keys show fx-relayer) npm run relay        # keeps the shared mirror fresh, every minute
 ISSUER_SECRET=$(stellar keys show fxdev) RELAYER_SECRET=$(stellar keys show fx-relayer) npm run e2e   # one full cover, ~30 min
 ```
@@ -111,9 +124,13 @@ ISSUER_SECRET=$(stellar keys show fxdev) RELAYER_SECRET=$(stellar keys show fx-r
 ```text
 contracts/cover           the cover contract (Soroban, Rust)
 contracts/mirror-oracle   Reflector-compatible oracle that the relayer writes to (Soroban, Rust)
+contracts/faucet          hands out test dollars (Soroban, Rust)
+client/                   shared by the scripts and the app: RPC, contract types, pricing
+web/                      the web app (React, Vite)
+scripts/demo.mjs          the one-command demo (its own token, oracle and contract; no keys)
+scripts/keep.mjs          one pass of the hosted job: relay prices, settle, keep cover on sale
 scripts/relay.mjs         copies mainnet Reflector prices to the mirror
 scripts/verify.mjs        checks every mirrored price against mainnet (no keys)
-scripts/demo.mjs          the one-command demo (its own token, oracle and contract; no keys)
 scripts/e2e.mjs           runs one complete cover on the shared deployment
 deployments/              contract IDs, and evidence from end-to-end runs
 ```

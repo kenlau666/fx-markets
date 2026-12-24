@@ -2,9 +2,16 @@
   "name": "fx-markets",
   "private": true,
   "description": "Run the testnet demo with `npm run demo` (Node 22+, no keys needed).",
+  "workspaces": [
+    "client",
+    "scripts",
+    "web"
+  ],
   "scripts": {
-    "demo": "npm ci --prefix scripts --silent --no-audit --no-fund && node scripts/demo.mjs",
-    "verify": "npm ci --prefix scripts --silent --no-audit --no-fund && node scripts/verify.mjs"
+    "demo": "npm ci --silent --no-audit --no-fund -w scripts -w client && node scripts/demo.mjs",
+    "verify": "npm ci --silent --no-audit --no-fund -w scripts -w client && node scripts/verify.mjs",
+    "app": "npm ci --silent --no-audit --no-fund && npm run dev -w web",
+    "test": "npm test -w client -w scripts -w web"
   },
   "engines": {
     "node": ">=22"

@@ -11,3 +11,6 @@ node_modules
 
 # Soroban test snapshots
 **/test_snapshots
+
+# Web app build
+dist

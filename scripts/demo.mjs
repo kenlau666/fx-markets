@@ -26,7 +26,7 @@ import {
   rpc,
   xdr,
 } from "@stellar/stellar-sdk";
-import { MAINNET, TESTNET, assetScVal, fmtTime, i128, invoke, read, relayOnce, submit, u32, u64 } from "./lib.mjs";
+import { MAINNET, TESTNET, assetScVal, fmtTime, i128, invoke, read, relayOnce, seriesParams, submit, u32, u64 } from "./lib.mjs";
 
 const dep = JSON.parse(readFileSync(new URL("../deployments/testnet.json", import.meta.url)));
 const CURRENCY = process.env.CURRENCY ?? "BRL";
@@ -119,7 +119,10 @@ async function main() {
     { name: "B", label: "rate falls more than 0.1%", strike: (p * 1000n) / 999n, premium: 1n * UNIT },
   ];
   for (const s of series) {
-    const r = await invoke(TESTNET, cover, buyer, "create_series", seriesParams(s.strike, closeAt, settleAt));
+    const r = await invoke(TESTNET, cover, buyer, "create_series", seriesParams({
+      currency: CURRENCY, strike: s.strike, payout: PAYOUT, closeAt, settleAt,
+      records: 1, minRecords: 1, // one period keeps the demo short; real series average more
+    }));
     s.id = Number(r.value);
     note(`create_series_${s.name}`, r.hash);
     say(`series ${s.name}: pays 10 TUSD per contract if USD/${CURRENCY} < ${rate(s.strike)} at ${fmtTime(settleAt)} ${dim(`(${s.label})`)}`);
@@ -223,22 +226,6 @@ async function main() {
 }
 
 // ---------- helpers ----------
-
-function seriesParams(strike, closeAt, settleAt) {
-  // A struct is encoded as a map whose keys must be in byte order.
-  const fields = {
-    currency: xdr.ScVal.scvSymbol(CURRENCY),
-    strike: i128(strike),
-    pays_if: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Above")]),
-    payout: i128(PAYOUT),
-    close_at: u64(closeAt),
-    settle_at: u64(settleAt),
-    twap_records: u32(1), // one period keeps the demo short; real series average more
-    min_records: u32(1),
-  };
-  return xdr.ScVal.scvMap(Object.keys(fields).sort().map((k) =>
-    new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol(k), val: fields[k] })));
-}
 
 async function fund(kp) {
   for (let i = 0; ; i++) {

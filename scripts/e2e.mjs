@@ -20,7 +20,7 @@ import {
   rpc,
   xdr,
 } from "@stellar/stellar-sdk";
-import { TESTNET, assetScVal, fmtTime, i128, invoke, read, u32, u64 } from "./lib.mjs";
+import { TESTNET, assetScVal, fmtTime, i128, invoke, read, seriesParams, u32, u64 } from "./lib.mjs";
 
 const dep = JSON.parse(readFileSync(new URL("../deployments/testnet.json", import.meta.url)));
 const COVER = dep.cover;
@@ -67,7 +67,9 @@ async function main() {
 
   // "USD/BRL below today's rate" means the oracle's USD-per-BRL price goes Above.
   const created = await invoke(TESTNET, COVER, buyer, "create_series",
-    seriesParams({ strike, closeAt, settleAt }));
+    seriesParams({
+      currency: CURRENCY, strike, payout: PAYOUT, closeAt, settleAt, records: 3, minRecords: 2,
+    }));
   const seriesId = Number(created.value);
   evidence.seriesId = seriesId;
   evidence.txs.create_series = created.hash;
@@ -134,22 +136,6 @@ async function main() {
 }
 
 // ---------- helpers ----------
-
-function seriesParams({ strike, closeAt, settleAt }) {
-  // A struct is encoded as a map whose keys must be in byte order.
-  const fields = {
-    currency: xdr.ScVal.scvSymbol(CURRENCY),
-    strike: i128(strike),
-    pays_if: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Above")]),
-    payout: i128(PAYOUT),
-    close_at: u64(closeAt),
-    settle_at: u64(settleAt),
-    twap_records: u32(3),
-    min_records: u32(2),
-  };
-  return xdr.ScVal.scvMap(Object.keys(fields).sort().map((k) =>
-    new xdr.ScMapEntry({ key: xdr.ScVal.scvSymbol(k), val: fields[k] })));
-}
 
 async function freshPrice() {
   for (let i = 0; i < 20; i++) {
