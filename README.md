@@ -1,6 +1,6 @@
 # fx-markets (working name)
 
-**Fixed-payout currency cover on Stellar.** Someone paid in dollars who spends in reais, pesos or naira can buy cover that pays a known amount if their currency moves against them. A seller locks the whole payout in the contract up front, and prices come from Reflector's FX oracle. Built for **Stellar Hacks: Full Orbit**.
+**Fixed-payout currency cover on Stellar.** Someone paid in dollars who spends in reais, pesos or naira can buy cover that pays a known amount if the dollar falls before they're paid. A seller locks the whole payout in the contract up front, and prices come from Reflector's FX oracle. Built for **Stellar Hacks: Full Orbit**.
 
 **Try it:** `npm run app` opens the web app on live testnet data, and `npm run demo` runs a whole cover from start to payout. Neither needs keys or a wallet.
 
@@ -10,9 +10,9 @@ Ana is a freelancer in São Paulo. A US client will pay her **$2,000 on 15 Janua
 
 She buys cover on the series "**pays 10 TUSD per contract if USD/BRL is below 5.55 at 12:00 UTC on 15 Jan**":
 
-- She buys 12 contracts from a seller's offer at 1.50 TUSD each, so she pays **18 TUSD**. The premium is illustrative; sellers set their own.
-- The seller has already locked 12 × 10 = **120 TUSD** in the contract. That money can only go to Ana (if the cover triggers) or back to the seller (if it doesn't).
-- If USD/BRL averages below 5.55 around 12:00 UTC on 15 Jan, Ana claims **120 TUSD**, about R$650 at 5.40, which covers the R$620 she lost. Otherwise the seller keeps her 18 TUSD premium.
+- She buys 14 contracts from a seller's offer at 1.50 TUSD each, so she pays **21 TUSD**. The premium is illustrative; sellers set their own.
+- The seller has already locked 14 × 10 = **140 TUSD** in the contract. That money can only go to Ana (if the cover triggers) or back to the seller (if it doesn't).
+- If USD/BRL averages below 5.55 around 12:00 UTC on 15 Jan, Ana claims **140 TUSD**. After the 21 she paid, that's 119 TUSD, or about R$643 at 5.40, which makes up the R$620 she lost. Otherwise the seller keeps her 21 TUSD premium.
 
 This is a fixed (binary) payout, not a full hedge. Ana knows exactly what she can get and what it costs before she buys, but a move from 5.71 to 5.60 costs her money and doesn't trigger the cover.
 
@@ -21,7 +21,7 @@ This is a fixed (binary) payout, not a full hedge. Ana knows exactly what she ca
 1. **Create a series** (anyone): currency, strike, direction, payout per contract, close time and settlement time. The contract checks the terms. Trading must close before the first price it averages, so nobody can buy once part of the answer is public.
 2. **Offer** (sellers): a premium per contract and a quantity. The seller's tokens for the full payout (`quantity × payout`) move into the contract. Unsold contracts can be cancelled until settlement.
 3. **Buy** (buyers): pay the premium. Premiums are held in the contract until settlement.
-4. **Settle** (anyone, 10 minutes after the settlement time): the contract averages the oracle's prices over a window ending at the settlement time (by default 3 five-minute periods). It only accepts prices stamped with exactly the period it asked for. A price equal to the strike never pays. If the oracle still lacks data 6 hours later, the series is **void**.
+4. **Settle** (anyone, 10 minutes after the settlement time): the contract averages the oracle's prices over a window ending at the settlement time (the series sets how many five-minute periods; the cover our keeper sells uses six). It only accepts prices stamped with exactly the period it asked for. A price equal to the strike never pays. If the oracle still lacks data 6 hours later, the series is **void**.
 5. **Pay out** (anyone can trigger; money only goes to its owner):
    - **Triggered**: each buyer `claim`s the payout. Sellers `withdraw` their premiums (less a 1% fee) and any unsold collateral.
    - **Not triggered**: sellers `withdraw` their collateral and premiums (less the fee).
@@ -40,7 +40,7 @@ The oracle reports USD per 1 unit of a currency, so "USD/BRL below 5.55" is stor
 | Mirror oracle | [`CAHAQWNV6FOY6HPNZODX6246HVUNOWJEMBDTMCMCNRAIHZX2PXULPCRR`](https://stellar.expert/explorer/testnet/contract/CAHAQWNV6FOY6HPNZODX6246HVUNOWJEMBDTMCMCNRAIHZX2PXULPCRR) |
 | Test-dollar faucet | [`CC5UKZLCZ2GU2UX73ZN53WXBY6LE4VVB6B6FWZILPGUJQ4COAJIZO4CB`](https://stellar.expert/explorer/testnet/contract/CC5UKZLCZ2GU2UX73ZN53WXBY6LE4VVB6B6FWZILPGUJQ4COAJIZO4CB): 1,000 TUSD per account per day |
 | Mirrored source | Reflector FX oracle on mainnet, `CBKGPWGKSKZF52CFHMTRR23TBWTPMRDIYZ4O2P5VS65BMHYH4DXMCJZC` |
-| Currencies | BRL, MXN, ARS, COP, CLP, PEN, NGN, KES, ZAR, PHP, INR, TRY and more (USD per unit, 14 decimals, 5-minute periods) |
+| Currencies | BRL, MXN, ARS, COP, CLP, PEN, NGN, KES, ZAR, PHP, INR, TRY (USD per unit, 14 decimals, 5-minute periods) |
 
 All IDs are also in [`deployments/testnet.json`](deployments/testnet.json).
 

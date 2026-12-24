@@ -1,0 +1,56 @@
+{
+  "network": "testnet",
+  "currency": "BRL",
+  "startedAt": "2026-12-24T04:16:34.570Z",
+  "contracts": {
+    "token": "CCY3ZJRUCTJE7E43XRPCNCEWYMMUCKXKXHJABBUN56VQANNXTNS62KVO",
+    "mirror": "CCO2R47RT3542SDTIGET2M33HGKOVZEE33JBQRVRQTZWTTRUGNKQXLVZ",
+    "cover": "CCI3DXRM2JAH24NEBQJGWT3MI54R2L5G2HCUB7J72KUA3BMPMQVCLVGU",
+    "coverWasmHash": "0f273e5241cae70b8b07a1e3989c6b610fd08317f0a8d7b0bf2681b812a6bc06",
+    "mirrorWasmHash": "b21fd48ba6b41c5d90dcd10eb9eaa33ca32850afc20652c5c050e9fe20d6e466"
+  },
+  "txs": {
+    "token": "28386de3786c64f0f512685fe4ecd99cbce4b1a6915c728b2fae177555f41aed",
+    "deploy_mirror": "e2b767eed0854a2e50105f6931db6ae34302acec441e957cf7f02a638f9b39c5",
+    "deploy_cover": "8d2641ef361c8dd47755be38c1ea7678f98e770ca2bc1f31d32896dde5093f86",
+    "create_series_A": "dfe0acb00fac534c02e9bc848a06c647c74955e59283235ac5a2211da579a5ee",
+    "create_series_B": "c2755fecad2d4f8ac0b2996a0967ef7ee6e5d2c77386df5aa95061e4c0408ee8",
+    "offer_A": "0016a93c0c7b05eacfd4e71d54a0ffe8c9b84b842c0dc08846a5c748af54f5a1",
+    "offer_B": "6b7c6d079dbf67d5764bcd1d3e144360533ad8e930c95d8d50e3263f55ce4a79",
+    "buy_A": "839de556abf1f47ca65e895cc53352f20f3ffe0fa3a210bee505b9d11c7d75fc",
+    "buy_B": "a865f21384d62bbc5fc5887f1a6fe43b24e9a187a5d65b412b49d57b7ea882bf",
+    "settle_A": "a7bc98e6081a88f0e65779a3cd834ec02ec5970e498e1b568119ea00759b4e8b",
+    "settle_B": "7ef0597d9480b5cb3f6f62d6016de0144814db81d8791a08abf8a708e3a3d726",
+    "claim_A": "fa3c937e898425abed923dc4c12a62513bd117ba6daf8607d808198d8e83b67c",
+    "withdraw_A": "daef639c9c9cdf9ecbcaa582df7bd2cf9dabc9b94614cedb8518fdccf7191902",
+    "withdraw_B": "0d12cf3db401f6694d45a880c2497413f985023b28adbe719a955f390c0d0c60"
+  },
+  "finishedAt": "2026-12-24T04:30:35.945Z",
+  "settleAt": "2026-12-24T04:20:00Z",
+  "series": [
+    {
+      "name": "A",
+      "id": 0,
+      "offer": 0,
+      "strike": "17675193311460",
+      "premium": "60000000",
+      "outcome": "Triggered",
+      "settlePrice": "17692868504772"
+    },
+    {
+      "name": "B",
+      "id": 1,
+      "offer": 1,
+      "strike": "17710579083855",
+      "premium": "10000000",
+      "outcome": "NotTriggered",
+      "settlePrice": "17692868504772"
+    }
+  ],
+  "balances": {
+    "buyer": "115.00",
+    "seller": "984.65",
+    "fee": "0.35",
+    "contract": "0.00"
+  }
+}
