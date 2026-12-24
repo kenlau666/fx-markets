@@ -58,12 +58,19 @@ fn config_matches_reflector_shape() {
 #[test]
 fn stores_and_reads_prices() {
     let (env, c, _) = setup();
-    c.set_prices(&T0, &vec![&env, brl(), mxn()], &vec![&env, 17_480_497_446_011i128, 5_030_418_159_521]);
+    c.set_prices(
+        &T0,
+        &vec![&env, brl(), mxn()],
+        &vec![&env, 17_480_497_446_011i128, 5_030_418_159_521],
+    );
 
     assert_eq!(c.last_timestamp(), T0);
     assert_eq!(
         c.lastprice(&brl()),
-        Some(PriceData { price: 17_480_497_446_011, timestamp: T0 })
+        Some(PriceData {
+            price: 17_480_497_446_011,
+            timestamp: T0
+        })
     );
     // Any timestamp inside the period maps to the period start.
     assert_eq!(c.price(&mxn(), &(T0 + 299)).unwrap().timestamp, T0);
@@ -90,11 +97,23 @@ fn rejects_unaligned_old_or_future_timestamps() {
     let (env, c, _) = setup();
     let a = vec![&env, brl()];
     let p = vec![&env, 1i128];
-    assert_eq!(c.try_set_prices(&(T0 + 1), &a, &p), Err(Ok(err(Error::InvalidTimestamp))));
-    assert_eq!(c.try_set_prices(&(T0 + RES), &a, &p), Err(Ok(err(Error::InvalidTimestamp)))); // future
+    assert_eq!(
+        c.try_set_prices(&(T0 + 1), &a, &p),
+        Err(Ok(err(Error::InvalidTimestamp)))
+    );
+    assert_eq!(
+        c.try_set_prices(&(T0 + RES), &a, &p),
+        Err(Ok(err(Error::InvalidTimestamp)))
+    ); // future
     c.set_prices(&T0, &a, &p);
-    assert_eq!(c.try_set_prices(&T0, &a, &p), Err(Ok(err(Error::InvalidTimestamp)))); // not newer
-    assert_eq!(c.try_set_prices(&(T0 - RES), &a, &p), Err(Ok(err(Error::InvalidTimestamp))));
+    assert_eq!(
+        c.try_set_prices(&T0, &a, &p),
+        Err(Ok(err(Error::InvalidTimestamp)))
+    ); // not newer
+    assert_eq!(
+        c.try_set_prices(&(T0 - RES), &a, &p),
+        Err(Ok(err(Error::InvalidTimestamp)))
+    );
 }
 
 #[test]
@@ -114,16 +133,25 @@ fn rejects_bad_updates() {
         Err(Ok(err(Error::InvalidPricesUpdate)))
     );
     c.add_assets(&vec![&env, ars.clone()]);
-    c.set_prices(&T0, &vec![&env, ars.clone()], &vec![&env, 61_747_425_085i128]);
+    c.set_prices(
+        &T0,
+        &vec![&env, ars.clone()],
+        &vec![&env, 61_747_425_085i128],
+    );
     assert_eq!(c.lastprice(&ars).unwrap().price, 61_747_425_085);
-    assert_eq!(c.try_add_assets(&vec![&env, ars]), Err(Ok(err(Error::AssetAlreadyExists))));
+    assert_eq!(
+        c.try_add_assets(&vec![&env, ars]),
+        Err(Ok(err(Error::AssetAlreadyExists)))
+    );
 }
 
 #[test]
 fn only_admin_can_write() {
     let (env, c, admin) = setup();
     env.set_auths(&[]); // stop mocking auth
-    assert!(c.try_set_prices(&T0, &vec![&env, brl()], &vec![&env, 1i128]).is_err());
+    assert!(c
+        .try_set_prices(&T0, &vec![&env, brl()], &vec![&env, 1i128])
+        .is_err());
 
     env.mock_all_auths();
     c.set_prices(&T0, &vec![&env, brl()], &vec![&env, 1i128]);
