@@ -52,7 +52,9 @@ There is no admin. Nobody can change a market, move the pool, or pause payouts. 
 
 All IDs are also in [`deployments/testnet.json`](deployments/testnet.json).
 
-@@EVIDENCE@@
+**The one-command demo, run from a clean clone with no keys (24 Dec 2026).** Three players bet at the same moment on whether USD/BRL would be below or above 5.6516: Ana 10 TUSD, Ben 40, Caro 30. While betting was open, drand was asked for the key to their picks and it didn't exist yet. After closing, a stranger's account opened all three picks from the chain. Mainnet Reflector's price for the settlement time was 5.6510, so "below" won. Ana was paid 19.80 and Caro 59.40, both triggered by the stranger, the fee was 0.80, and the contract ended at 0. See [Ana's hidden bet](https://stellar.expert/explorer/testnet/tx/0625c1de0e92a867926918132410d29b0dc19b749a2c18aaa35aa437f9ea2abc), [her pick being opened](https://stellar.expert/explorer/testnet/tx/c97299db4c7dcabe6fb463f5a5a5f9a54d3816a4307a18da56b7cb46abf81bc6), [the settlement](https://stellar.expert/explorer/testnet/tx/7ec7b6293d9786b4dc4516e8afe18fe8911196240fcab27eb94c5cbb0523231c) and [her payout](https://stellar.expert/explorer/testnet/tx/68309a1cf660bf63bfb1233d47c0cd0760b488071dcd5ef29a876a0d12676967). All hashes are in [`deployments/demo-2026-12-24T0542.json`](deployments/demo-2026-12-24T0542.json).
+
+**On the shared contract:** the hosted job's script opened both picks of market #16, [settled it](https://stellar.expert/explorer/testnet/tx/3734a45199497b763834f7178a7bcf7364c61c40ff1aab87d12e347d49123644) and paid the winner, with nobody else involved.
 
 Two earlier versions are retired and listed there too: a market where winners had to come back and reveal (18 Dec), and a currency-cover product (23 Dec). Their evidence files are still in `deployments/`.
 
