@@ -6,7 +6,7 @@ import type { ViewProps } from "./App";
 import { FEE_BPS, MARKETS, MIN_STAKE } from "./config";
 import { explain } from "./errors";
 import { clock, dayTime, dollars, rate } from "./format";
-import { wordFor } from "./market";
+import { canSettle, wordFor } from "./market";
 import { rememberPick, rememberedPick } from "./picks";
 import { SealDialog } from "./SealDialog";
 import { type Sealing, mayHaveLanded, sealingState, stakeProblem } from "./sealing";
@@ -133,7 +133,8 @@ function ClosedTicket({ market: m, world, bets, account, busy, now, act }: Props
   const picksOut = now >= m.closeAt + SEAL_MARGIN;
   const due = now >= m.settleAt + SETTLE_DELAY;
   const settled = m.outcome !== "Pending";
-  const settleable = due && !settled && world.ready.has(m.id);
+  const settles = due && !settled && canSettle(world, m);
+  const settleable = settles === "yes";
   const refundAt = m.settleAt + VOID_AFTER;
 
   const record = () =>
@@ -162,7 +163,8 @@ function ClosedTicket({ market: m, world, bets, account, busy, now, act }: Props
           {settled ? settledOn(m)
             : !due ? `Settles after ${dayTime(m.settleAt + SETTLE_DELAY)}`
               : settleable ? "Ready to settle"
-                : `Waiting for the price. Only our relayer can copy it to testnet, and it is running late. If it isn't here by ${dayTime(refundAt)}, everyone gets their stake back`}
+                : settles === "unknown" ? "Settling any moment now"
+                  : `Waiting for the price. Only our relayer can copy it to testnet, and it is running late. If it isn't here by ${dayTime(refundAt)}, everyone gets their stake back`}
           {account && settleable && <button disabled={busy} onClick={settle}>Settle it now</button>}
         </li>
         <li className={settled ? "done" : ""}>

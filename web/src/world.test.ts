@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Market, UNIT, toOraclePrice } from "@fx-markets/client";
+import { type Market, SETTLE_DELAY, UNIT, toOraclePrice } from "@fx-markets/client";
 import { quickTimes } from "../../scripts/targets.mjs";
 import { gap, rate } from "./format.ts";
-import { type World, crowdOf, isBusy, keeperOnTime, openMarkets, quickMarket, strangersMarkets, whyNoQuickMarket } from "./world.ts";
+import { type World, canSettle, crowdOf, isBusy, keeperOnTime, openMarkets, quickMarket, strangersMarkets, whyNoQuickMarket } from "./world.ts";
 
 const NOW = 1_800_000_000;
 const market = (more: Partial<Market>): Market => ({
@@ -44,6 +44,14 @@ test("no quick market is offered while the keeper is behind", () => {
   assert.equal(quickMarket(world([late, quick(300)], [8, 9]), NOW), undefined);
   const priceless = quick(-3600, { id: 8 }); // one missing price holds a market up for hours, but not the next
   assert.equal(quickMarket(world([priceless, quick(300)], [8, 9]), NOW)?.id, 9);
+});
+
+test("a market that fell due since the app last looked isn't missing its price", () => {
+  const m = market({ settleAt: NOW - SETTLE_DELAY });
+  assert.equal(canSettle(world([m], [1], { loadedAt: NOW - 5 }), m), "unknown");
+  assert.equal(canSettle(world([m], [1], { loadedAt: NOW + 29 }), m), "unknown"); // Stellar's clock may be behind
+  assert.equal(canSettle(world([m], [1], { loadedAt: NOW + 30 }), m), "no");
+  assert.equal(canSettle(world([m], [1], { ready: new Set([1]) }), m), "yes");
 });
 
 test("the app says why there is no quick market, and only what it can tell", () => {

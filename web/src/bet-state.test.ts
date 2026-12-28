@@ -8,8 +8,8 @@ const market: Market = {
   outcome: "Pending", pool: 60n, bets: 2, opened: 0, stronger: 0n, weaker: 0n, settlePrice: 0n, recordsUsed: 0, settledAt: 0,
 };
 const bet: Bet = { marketId: 1, id: 0, user: "G", stake: 20n, commitment: "", sealed: new Uint8Array(), paid: false };
-const step = (m: Partial<Market>, b: Partial<Bet>, now: number, ready = true) =>
-  betState({ ...market, ...m }, { ...bet, ...b }, now, 0, ready);
+const step = (m: Partial<Market>, b: Partial<Bet>, now: number, settles: "yes" | "no" | "unknown" = "yes") =>
+  betState({ ...market, ...m }, { ...bet, ...b }, now, 0, settles);
 
 test("before settlement: sealed, openable, waiting, settleable", () => {
   assert.equal(step({}, {}, 1029).step, "sealed"); // seals open 30 s after betting closes
@@ -34,6 +34,7 @@ test("won, lost, refunded and paid", () => {
 });
 
 test("nobody is told to settle while the contract would refuse", () => {
-  assert.equal(step({}, { pick: "Weaker" }, 5200, false).step, "priceless");
-  assert.equal(step({}, { pick: "Weaker" }, 5199, false).step, "waiting");
+  assert.equal(step({}, { pick: "Weaker" }, 5200, "no").step, "priceless");
+  assert.equal(step({}, { pick: "Weaker" }, 5200, "unknown").step, "settling");
+  assert.equal(step({}, { pick: "Weaker" }, 5199, "no").step, "waiting");
 });

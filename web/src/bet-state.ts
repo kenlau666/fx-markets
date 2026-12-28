@@ -6,15 +6,16 @@ export type BetState =
   | { step: "openable" } // betting has closed; the seal can be decrypted
   | { step: "waiting" } // the pick is open; the settlement price isn't due yet
   | { step: "priceless" } // the price is due, but not all of it is on testnet yet
+  | { step: "settling" } // it is due just now, and the app hasn't checked for the price yet
   | { step: "settleable" }
   | { step: "counting" } // settled, but other picks are still sealed
   | { step: "lost" }
   | { step: "owed" | "paid"; amount: bigint; refund: boolean };
 
-/** @param ready Would the contract settle this market now? See `World.ready`. */
-export function betState(m: Market, bet: Bet, now: number, feeBps: number, ready: boolean): BetState {
+/** @param settles Would the contract settle this market now? See `canSettle`. */
+export function betState(m: Market, bet: Bet, now: number, feeBps: number, settles: "yes" | "no" | "unknown"): BetState {
   if (m.outcome === "Pending") {
-    if (now >= m.settleAt + SETTLE_DELAY) return { step: ready ? "settleable" : "priceless" };
+    if (now >= m.settleAt + SETTLE_DELAY) return { step: ({ yes: "settleable", no: "priceless", unknown: "settling" } as const)[settles] };
     if (bet.pick) return { step: "waiting" };
     return { step: now < m.closeAt + SEAL_MARGIN ? "sealed" : "openable" };
   }

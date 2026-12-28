@@ -5,7 +5,7 @@ import { type BetState, betState } from "./bet-state";
 import { CURRENCIES, FEE_BPS, MARKETS } from "./config";
 import { Envelope } from "./Envelope";
 import { countdown, dayTime, dollars, rate } from "./format";
-import { wordFor } from "./market";
+import { canSettle, wordFor } from "./market";
 import { LateNotice } from "./LateNotice";
 import { Arrow } from "./Ticket";
 import { rememberedPick } from "./picks";
@@ -13,7 +13,7 @@ import { rememberedPick } from "./picks";
 export function MyBets({ world, account, busy, now, act, openAccount }: ViewProps) {
   const rows = world.mine.flatMap((bet) => {
     const market = world.markets.get(bet.marketId);
-    return market ? [{ bet, market, state: betState(market, bet, now, FEE_BPS, world.ready.has(market.id)) }] : [];
+    return market ? [{ bet, market, state: betState(market, bet, now, FEE_BPS, canSettle(world, market)) }] : [];
   });
   const sealed = rows.filter((r) => r.state.step === "sealed");
   const playing = rows.filter((r) => r.market.outcome === "Pending").reduce((n, r) => n + r.bet.stake, 0n);
@@ -79,6 +79,9 @@ function Slip({ bet, market: m, state, account, busy, now, act }: { bet: Bet; ma
       break;
     case "waiting":
       status = <><strong>Open</strong><p>Settles in {countdown(m.settleAt + SETTLE_DELAY - now)}</p></>;
+      break;
+    case "settling":
+      status = <><strong>Settling</strong><p>The price is due.</p></>;
       break;
     case "priceless":
       status = <><strong>Waiting for the price</strong><p>It is late reaching testnet. Without it by {dayTime(m.settleAt + VOID_AFTER)}, you get your stake back.</p></>;

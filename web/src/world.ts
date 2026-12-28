@@ -114,6 +114,18 @@ export function isBusy(w: World, now: number): boolean {
   });
 }
 
+/** The trial run uses the time of Stellar's latest ledger, which is a little behind the clock. */
+const LEDGER_LAG = 30;
+
+/**
+ * Would the contract settle this market, which is due? "unknown" until the app has looked since
+ * it fell due. Without that, the moment before every payout would look like a missing price.
+ */
+export function canSettle(w: World, m: Market): "yes" | "no" | "unknown" {
+  if (w.ready.has(m.id)) return "yes";
+  return w.loadedAt < m.settleAt + SETTLE_DELAY + LEDGER_LAG ? "unknown" : "no";
+}
+
 /** What people other than the house put on each side, once every pick is open. */
 export function crowdOf(bets: { user: string; stake: bigint; side?: Side }[], house: string) {
   const crowd = bets.filter((b) => b.user !== house);
