@@ -1,4 +1,6 @@
 // When the keeper's markets open, close and settle.
+import { QUICK_CLOSE_BEFORE, SETTLE_DELAY } from "@fx-markets/client";
+
 const HOUR = 3600;
 const DAY = 24 * HOUR;
 /**
@@ -27,6 +29,24 @@ export function marketTimes(now) {
     while (!isTradingTime(settleAt) || (fridays && new Date(settleAt * 1000).getUTCDay() !== 5)) settleAt += every;
     return { settleAt, closeAt: settleAt - closes };
   }).filter((m, i, all) => all.findIndex((o) => o.settleAt === m.settleAt) === i);
+}
+
+const QUICK_EVERY = 600;
+/** Open the next quick market while the last one still has this long to run. */
+const QUICK_LEAD = 180;
+/** Seconds after the settlement delay in which the keeper settles and pays. */
+const QUICK_PAYOUT = 120;
+
+/**
+ * The quick market that should be taking bets now, or none while currency markets are shut,
+ * or when the keeper won't be there to finish it.
+ * @param {number} now @param {number} until When the keeper stops.
+ * @returns {{ settleAt: number, closeAt: number } | undefined}
+ */
+export function quickTimes(now, until) {
+  const settleAt = Math.ceil((now + QUICK_LEAD + QUICK_CLOSE_BEFORE) / QUICK_EVERY) * QUICK_EVERY;
+  if (!isTradingTime(settleAt) || settleAt + SETTLE_DELAY + QUICK_PAYOUT > until) return undefined;
+  return { settleAt, closeAt: settleAt - QUICK_CLOSE_BEFORE };
 }
 
 /** Roughly when currencies trade: not at weekends, on Christmas Day or on New Year's Day. */

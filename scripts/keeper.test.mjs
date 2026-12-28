@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { OPEN_WINDOW, SETTLE_DELAY, UNIT, VOID_AFTER, toOraclePrice } from "@fx-markets/client";
+import { OPEN_WINDOW, SETTLE_DELAY, UNIT, VOID_AFTER, isQuick, toOraclePrice, toRate } from "@fx-markets/client";
 import {
-  betsToPay, existing, isLive, nextPassIn, periodsToSettle, picksDue, settleDue, usualTerms,
+  betsToPay, existing, existingQuick, isLive, nextPassIn, periodsToSettle, pickQuick, picksDue, quickTerms, settleDue,
+  usualTerms,
 } from "./keeper.mjs";
 
 const S = 1_800_000_000; // a settlement time, on an oracle period
@@ -96,4 +97,38 @@ test("the next pass is a minute away, or sooner when something falls due", () =>
   assert.equal(nextPassIn([market()], S + SETTLE_DELAY - 25), 25);
   assert.equal(nextPassIn([market({ closeAt: S })], S + 38), 5); // never a busy loop
   assert.equal(nextPassIn([market({ bets: 0 })], S + SETTLE_DELAY - 25), 60);
+});
+
+/** Prices for the last periods, newest first, from rates given oldest first. @param {number[]} rates */
+const prices = (rates, newest = S) =>
+  rates.map((r, i) => ({ price: toOraclePrice(r), timestamp: newest - (rates.length - 1 - i) * 300 })).reverse();
+const wobble = (/** @type {number} */ rate, /** @type {number} */ size) =>
+  prices(Array.from({ length: 19 }, (_, i) => rate * (1 + size * Math.sin(i))));
+
+test("a quick market uses the currency that has moved most, at its latest rate", () => {
+  const history = { BRL: wobble(5.65, 0.0002), MXN: wobble(19.9, 0.0006), INR: wobble(93, 0.0003) };
+  const pick = pickQuick(history, S + 200);
+  assert.equal(pick?.currency, "MXN");
+  const latest = toRate(history.MXN[0].price);
+  assert.ok(Math.abs(toRate(pick.strike) - latest) <= 0.0005001); // rounded to 19.890
+});
+
+test("a currency that stands still, or whose price is old, is never picked", () => {
+  const still = prices(Array(19).fill(5.65));
+  const steps = prices(Array.from({ length: 19 }, (_, i) => 5.65 + 0.01 * Math.floor(i / 6))); // rare, large moves
+  assert.equal(pickQuick({ BRL: still, MXN: steps, NGN: [] }, S), undefined);
+  assert.equal(pickQuick({ BRL: wobble(5.65, 0.000001) }, S), undefined);
+  assert.equal(pickQuick({ BRL: wobble(5.65, 0.001) }, S + 601), undefined);
+  assert.equal(pickQuick({ BRL: wobble(5.65, 0.001).slice(0, 8) }, S), undefined); // too little to go on
+  assert.equal(pickQuick({ BRL: wobble(5.65, 0.001) }, S + 600)?.currency, "BRL");
+});
+
+test("the keeper only takes up a quick market of its own", () => {
+  const terms = quickTerms({ currency: "MXN", strike: toOraclePrice(19.9) }, { closeAt: S - 120, settleAt: S });
+  const m = market({ ...terms, id: 9 });
+  assert.equal(isQuick(m), true);
+  assert.equal(isQuick(market()), false);
+  assert.equal(existingQuick([m], S, () => 1), m);
+  assert.equal(existingQuick([m], S, () => 0), undefined);
+  assert.equal(existingQuick([m], S + 600, () => 1), undefined);
 });

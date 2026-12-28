@@ -1,7 +1,8 @@
 // What the keeper should do next, worked out from what is on the chain. Nothing here
 // touches the network, so every rule can be tested; keep.mjs carries the decisions out.
 import {
-  RESOLUTION, SEAL_MARGIN, SETTLE_DELAY, VOID_AFTER, claimsOpen, payoutOf, roundRate, toOraclePrice, toRate,
+  RESOLUTION, SEAL_MARGIN, SETTLE_DELAY, VOID_AFTER, claimsOpen, isQuick, payoutOf, rateDecimals, roundRate,
+  toOraclePrice, toRate,
 } from "@fx-markets/client";
 
 /** @import { Bet, Market, Terms } from "@fx-markets/client" */
@@ -77,6 +78,51 @@ export function existing(markets, terms, houseBets) {
 export const usualTerms = (currency, rate, { closeAt, settleAt }) => ({
   currency, closeAt, settleAt, records: RECORDS, minRecords: MIN_RECORDS, strike: toOraclePrice(roundRate(rate)),
 });
+
+const QUICK_MOVE = 2; // periods, about as long as a quick market's bets are open
+const MIN_SAMPLES = 10;
+const MIN_CHANGED = 0.9;
+const MIN_MEDIAN_MOVE = 0.00005; // half a hundredth of a percent
+
+/**
+ * The currency for the next quick market: the one that has moved most in the last hour or
+ * so. None if they all stand still, because then the result would be a tie or a foregone
+ * conclusion. The strike is the latest rate, to the last digit people quote.
+ * @param {Record<string, { price: bigint, timestamp: number }[]>} history Newest first.
+ * @param {number} now
+ * @returns {{ currency: string, strike: bigint } | undefined}
+ */
+export function pickQuick(history, now) {
+  let best = { currency: "", strike: 0n, move: 0 };
+  for (const [currency, prices] of Object.entries(history)) {
+    if (!prices.length || now - prices[0].timestamp > QUICK_MOVE * RESOLUTION) continue;
+    const at = new Map(prices.map((p) => [p.timestamp, Number(p.price)]));
+    /** Relative moves over this many periods, wherever both ends are known. @param {number} periods */
+    const moves = (periods) => [...at].flatMap(([ts, price]) => {
+      const before = at.get(ts - periods * RESOLUTION);
+      return before ? [Math.abs(price / before - 1)] : [];
+    }).sort((a, b) => a - b);
+    const steps = moves(1);
+    const longer = moves(QUICK_MOVE);
+    const move = longer[longer.length >> 1] ?? 0;
+    if (longer.length < MIN_SAMPLES || steps.filter((s) => s > 0).length < MIN_CHANGED * steps.length) continue;
+    if (move < MIN_MEDIAN_MOVE || move <= best.move) continue;
+    const rate = toRate(prices[0].price);
+    best = { currency, strike: toOraclePrice(Number(rate.toFixed(rateDecimals(rate)))), move };
+  }
+  return best.currency ? { currency: best.currency, strike: best.strike } : undefined;
+}
+
+/** @param {{ currency: string, strike: bigint }} pick @param {{ closeAt: number, settleAt: number }} times @returns {Terms} */
+export const quickTerms = (pick, times) => ({ ...pick, ...times, records: 1, minRecords: 1 });
+
+/**
+ * The quick market already open for a settlement time. Only the keeper's own: a stranger
+ * could set a strike that is as good as decided.
+ * @param {Market[]} markets @param {number} settleAt @param {(m: Market) => number} houseBets
+ */
+export const existingQuick = (markets, settleAt, houseBets) =>
+  markets.find((m) => isQuick(m) && m.settleAt === settleAt && houseBets(m) > 0);
 
 /**
  * Seconds until the next pass: a minute, or less if something falls due sooner.

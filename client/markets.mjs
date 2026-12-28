@@ -16,6 +16,12 @@ export const SETTLE_DELAY = 600;
 export const VOID_AFTER = 6 * 3600;
 export const OPEN_WINDOW = 24 * 3600;
 
+/**
+ * How many of the newest markets to look through for ones that still matter. The longest
+ * runs for up to ten days, and about 150 are opened on a trading day.
+ */
+export const RECENT_MARKETS = 2000;
+
 /** Error codes of the markets contract, as sentences for people. */
 export const MARKET_ERRORS = /** @type {Record<number, string>} */ ({
   102: "The contract refused these terms.",
@@ -49,7 +55,7 @@ export const MARKET_ERRORS = /** @type {Record<number, string>} */ ({
 /**
  * @typedef {Terms & {
  *   id: number, outcome: "Pending" | Side | "Void", pool: bigint, bets: number,
- *   opened: number, stronger: bigint, weaker: bigint, settlePrice: bigint, settledAt: number
+ *   opened: number, stronger: bigint, weaker: bigint, settlePrice: bigint, recordsUsed: number, settledAt: number
  * }} Market
  */
 
@@ -111,6 +117,7 @@ export async function loadMarkets(contract, ids) {
           stronger: BigInt(m.stronger),
           weaker: BigInt(m.weaker),
           settlePrice: BigInt(m.settle_price),
+          recordsUsed: m.records_used,
           settledAt: Number(m.settled_at),
         }
       : [],

@@ -9,7 +9,8 @@
 // 3. Settles every market that is due.
 // 4. Pays every bet that is owed money, so winners don't have to come back.
 // 5. Opens new markets on five currencies and puts the same house stake on both sides,
-//    so there is always something to win.
+//    so there is always something to win. In a loop it also keeps a quick market open,
+//    where a visitor can see a bet through to the payout; one pass alone couldn't.
 //
 // Steps 2 and 4 are open to anyone, and so is 3 once the price is mirrored; this just makes
 // sure someone does them. The keeper has no special rights in the contract, and can't read
@@ -18,20 +19,23 @@
 import { readFileSync } from "node:fs";
 import { Keypair, hash } from "@stellar/stellar-sdk";
 import {
-  TESTNET, UNIT, assetScVal, claimsOpen, fmtTime, invoke, loadBets, loadMarkets, marketParams,
-  openBet, placeBet, read, relayOnce, toRate, u32, u64,
+  RECENT_MARKETS, TESTNET, UNIT, address, assetScVal, claimsOpen, fmtTime, invoke, isQuick, loadBets, loadMarkets,
+  marketParams, openBet, placeBet, rateDecimals, read, relayOnce, toRate, u32, u64,
 } from "./lib.mjs";
 import {
-  betsToPay, existing, isLive, nextPassIn, periodsToSettle, picksDue, settleDue, usualTerms,
+  betsToPay, existing, existingQuick, isLive, nextPassIn, periodsToSettle, pickQuick, picksDue, quickTerms, settleDue,
+  usualTerms,
 } from "./keeper.mjs";
-import { marketTimes } from "./targets.mjs";
+import { marketTimes, quickTimes } from "./targets.mjs";
 
-const { markets: MARKETS, feeBps: FEE_BPS } = JSON.parse(
+const { markets: MARKETS, token: TOKEN, feeBps: FEE_BPS } = JSON.parse(
   readFileSync(new URL("../deployments/testnet.json", import.meta.url), "utf8"),
 );
 const CURRENCIES = ["BRL", "MXN", "NGN", "PHP", "INR"];
 const HOUSE_STAKE = 25n * UNIT; // on each side
-const LOOK_BACK = 2000; // markets; more than are ever opened in the longest one's lifetime
+const QUICK_STAKE = 10n * UNIT;
+const RESERVE = 5000n * UNIT; // kept for the longer markets
+const HISTORY = 19; // periods; about an hour and a half
 const STALE = 30 * 60;
 const PASS_BUDGET = 7 * 60; // seconds; what is left then waits for the next pass
 
@@ -44,6 +48,10 @@ const until = process.argv.includes("--loop") ? now() + 60 * Number(process.env.
 /** Markets there is nothing left to do on. */
 const done = new Set();
 let markets = [];
+/** The latest quick market this run created, in case betting on it failed halfway. */
+let quick;
+/** Are there more markets to open? Then the next pass comes at once. */
+let unfinished = false;
 let failures = 0;
 let passStarted = 0;
 
@@ -51,7 +59,7 @@ let stopping = false;
 let wake = () => {};
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {
-    stopping = true; // after this pass
+    stopping = true; // after the step in hand
     wake();
   });
 }
@@ -65,7 +73,7 @@ for (;;) {
   }
   // The last pass decides: a stale mirror or a failed pass at the end is worth a red mark.
   process.exitCode = healthy ? 0 : 1;
-  const wait = nextPassIn(markets, now());
+  const wait = unfinished ? 0 : nextPassIn(markets, now());
   if (stopping || now() + wait > until) break;
   await new Promise((resolve) => {
     const timer = setTimeout(resolve, wait * 1000);
@@ -78,6 +86,7 @@ for (;;) {
 async function pass() {
   passStarted = now();
   failures = 0;
+  unfinished = false;
   await refresh();
   await attempt("relay", () => relayOnce({ keypair: relayer, periods: periodsToSettle(markets, now()) }));
   const mirrorAt = Number(await read(TESTNET, TESTNET.mirror, "last_timestamp"));
@@ -98,10 +107,11 @@ async function pass() {
 async function refresh() {
   const count = Number(await read(TESTNET, MARKETS, "market_count"));
   const ids = [];
-  for (let id = Math.max(0, count - LOOK_BACK); id < count; id++) if (!done.has(id)) ids.push(id);
+  for (let id = Math.max(0, count - RECENT_MARKETS); id < count; id++) if (!done.has(id)) ids.push(id);
   const loaded = await loadMarkets(MARKETS, ids);
   for (const m of loaded) if (!isLive(m, now())) done.add(m.id);
-  markets = loaded.filter((m) => !done.has(m.id));
+  // Someone is likely watching the quick ones, so they go first in every step.
+  markets = loaded.filter((m) => !done.has(m.id)).sort((a, b) => Number(isQuick(b)) - Number(isQuick(a)));
 }
 
 /** The bets of several markets, in one go. */
@@ -153,22 +163,47 @@ async function stock() {
   const pending = markets.filter((m) => m.outcome === "Pending");
   const bets = await betsOf(pending);
   const houseBets = (m) => (bets.get(m.id) ?? []).filter((b) => b.user === keeper.publicKey()).length;
+  await attempt("quick market", () => stockQuick(pending, houseBets));
   for (const currency of CURRENCIES) {
+    // One currency's new markets take a minute, and quick markets can't wait for all five.
+    if (unfinished) return;
     await attempt(`new ${currency} markets`, async () => {
       const spot = await read(TESTNET, TESTNET.mirror, "lastprice", assetScVal(currency));
       if (!spot || now() - Number(spot.timestamp) > STALE) return;
       for (const times of marketTimes(now())) {
         const terms = usualTerms(currency, toRate(spot.price), times);
-        const market = existing(pending, terms, houseBets) ?? await create(terms);
+        const found = existing(pending, terms, houseBets);
+        if (!found && until) unfinished = true;
+        const market = found ?? await create(terms);
         await addHouseBets(market, houseBets(market), HOUSE_STAKE);
       }
     });
   }
 }
 
+async function stockQuick(pending, houseBets) {
+  const times = quickTimes(now(), until);
+  if (!times) return;
+  let market = existingQuick(pending, times.settleAt, houseBets);
+  if (!market && quick?.settleAt === times.settleAt) market = quick;
+  if (!market) {
+    const balance = await read(TESTNET, TOKEN.contract, "balance", address(keeper.publicKey()));
+    if (balance < RESERVE) throw new Error("not enough house money");
+    const history = await Promise.all(CURRENCIES.map(async (c) => {
+      const prices = (await read(TESTNET, TESTNET.mirror, "prices", assetScVal(c), u32(HISTORY))) ?? [];
+      return [c, prices.map((p) => ({ price: BigInt(p.price), timestamp: Number(p.timestamp) }))];
+    }));
+    const pick = pickQuick(Object.fromEntries(history), now());
+    if (!pick) return console.log("no quick market: prices are standing still");
+    market = quick = await create(quickTerms(pick, times));
+  }
+  await addHouseBets(market, houseBets(market), QUICK_STAKE);
+}
+
 async function create(terms) {
   const { value } = await invoke(TESTNET, MARKETS, keeper, "create_market", marketParams(terms));
-  console.log(`new market #${value}: USD/${terms.currency} ${toRate(terms.strike).toPrecision(5)} at ${fmtTime(terms.settleAt)}`);
+  const rate = toRate(terms.strike);
+  console.log(`new ${isQuick(terms) ? "quick " : ""}market #${value}: USD/${terms.currency} ${rate.toFixed(rateDecimals(rate))} at ${fmtTime(terms.settleAt)}`);
   return { ...terms, id: Number(value) };
 }
 
@@ -183,7 +218,7 @@ async function addHouseBets(market, placed, stake) {
 // ---------- helpers ----------
 
 async function attempt(what, fn) {
-  if (now() - passStarted > PASS_BUDGET) {
+  if (stopping || now() - passStarted > PASS_BUDGET) {
     failures++;
     return;
   }

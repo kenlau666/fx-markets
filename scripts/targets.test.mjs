@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { marketTimes } from "./targets.mjs";
+import { marketTimes, quickTimes } from "./targets.mjs";
 
 const at = (iso) => Date.parse(iso) / 1000;
 const times = (iso) => marketTimes(at(iso)).map((t) => new Date(t.settleAt * 1000).toISOString().slice(0, 13));
@@ -26,4 +26,25 @@ test("at any hour: distinct times on an oracle period, open for two hours or mor
       assert.ok(settleAt - closeAt >= 6 * 3600);
     }
   }
+});
+
+test("there is always a quick market with three minutes or more to bet", () => {
+  const start = at("2027-01-12T03:00:00Z");
+  for (let t = start; t < start + 1200; t += 7) {
+    const { settleAt, closeAt } = quickTimes(t, Infinity);
+    assert.equal(settleAt % 600, 0);
+    assert.equal(settleAt - closeAt, 120); // the contract needs it to close before the first averaged price
+    assert.ok(closeAt - t >= 180 && closeAt - t < 780);
+    // From bet to payout: the rest of the betting time, two minutes, and the settlement delay.
+    assert.ok(settleAt + 600 - t <= 25 * 60);
+  }
+});
+
+test("no quick market over a weekend, or one the keeper couldn't finish", () => {
+  assert.equal(quickTimes(at("2027-01-16T12:00:00Z"), Infinity), undefined);
+  const t = at("2027-01-12T03:00:00Z");
+  const { settleAt } = quickTimes(t, Infinity);
+  assert.ok(quickTimes(t, settleAt + 720));
+  assert.equal(quickTimes(t, settleAt + 719), undefined);
+  assert.equal(quickTimes(t, 0), undefined); // a single pass
 });
