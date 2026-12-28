@@ -1,18 +1,23 @@
 import type { Keypair } from "@stellar/stellar-sdk";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { balanceOf, collectTestDollars, savedAccount, setUpAccount } from "./account";
 import { type Activity, loadActivity } from "./activity";
 import { MAINNET_ORACLE, MARKETS, MIRROR, contractUrl, txUrl } from "./config";
-import { Logo, SecurityTint } from "./Envelope";
+import { Ticker } from "./ActivityFeed";
+import { Announcer, useLine } from "./Announcer";
+import { SecurityTint } from "./Envelope";
 import { explain } from "./errors";
 import { dollars } from "./format";
 import { type World, isBusy, loadWorld, withHistory } from "./market";
 import { MarketView } from "./MarketView";
-import { MyBets } from "./MyBets";
-import { RecordView } from "./RecordView";
 import { type History, loadHistory } from "./rates";
 import { sawWin, unseenWin } from "./picks";
+import { ArenaLoading, Hero, early } from "./Splash";
+import { TopBar } from "./TopBar";
 import { WinDialog } from "./WinDialog";
+
+const MyBets = lazy(() => import("./MyBets").then((m) => ({ default: m.MyBets })));
+const RecordView = lazy(() => import("./RecordView").then((m) => ({ default: m.RecordView })));
 
 const REFRESH_MS = 60_000;
 /** Refresh faster while a market closes, settles or pays out. */
@@ -51,8 +56,11 @@ const pageOf = (route: string) => (route === "mine" ? "mine" : route.startsWith(
 function useNow() {
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
   useEffect(() => {
-    const timer = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 1000);
-    return () => clearInterval(timer);
+    let timer: ReturnType<typeof setTimeout>;
+    // On the second, so that a countdown neither lags nor skips.
+    const wait = () => { timer = setTimeout(() => { setNow(Math.floor(Date.now() / 1000)); wait(); }, 1005 - (Date.now() % 1000)); };
+    wait();
+    return () => clearTimeout(timer);
   }, []);
   return now;
 }
@@ -144,24 +152,32 @@ export function App() {
     setBusy(null);
   };
 
+  // Pressed on the first screen, before any of this had loaded.
+  useEffect(() => {
+    if (!early.account) return;
+    early.account = false;
+    if (!savedAccount()) openAccount();
+  }, []);
+
+  const line = useLine();
   const shared = { account, balance, busy: busy !== null, act, openAccount, refresh, now, history, activity };
   const win = useMemo(() => world && unseenWin(world), [world, wins]);
+  const winKey = win ? `${win.market.id}.${win.bet.id}` : null;
+  // The announcer goes first. Once the win is up, later announcements don't take it down.
+  const [celebrated, setCelebrated] = useState<string | null>(null);
+  useEffect(() => {
+    if (line || !winKey) return;
+    const timer = setTimeout(() => setCelebrated(winKey), 200);
+    return () => clearTimeout(timer);
+  }, [line, winKey]);
   const page = pageOf(route);
-  const links = [
-    { href: "#", name: "Markets", current: page === "markets" },
-    { href: "#mine", name: "My bets", current: page === "mine" },
-  ];
 
   return (
     <>
       <SecurityTint />
-      <header className="bar">
-        <a className="name" href="#"><Logo /> fx-markets</a>
-        <nav className="sections" aria-label="Main">
-          {links.map((l) => <a key={l.name} href={l.href} aria-current={l.current ? "page" : undefined}>{l.name}</a>)}
-        </nav>
+      <TopBar page={page}>
         {account ? (
-          <div className="purse">
+          <>
             <span><strong>{balance === null ? "…" : dollars(balance)}</strong> test<span className="wide"> dollars</span></span>
             <button
               className="quiet"
@@ -170,11 +186,12 @@ export function App() {
             >
               Get more
             </button>
-          </div>
+          </>
         ) : (
-          <div className="purse"><button className="quiet" disabled={busy !== null} onClick={openAccount}>Create a test account</button></div>
+          <button className="quiet" disabled={busy !== null} onClick={openAccount}>Create a test account</button>
         )}
-      </header>
+      </TopBar>
+      {page === "markets" && <Ticker {...{ activity, now, me }} markets={world?.markets ?? new Map()} />}
 
       <div className="status" role="status">
         {busy && <p className="working">{busy}…</p>}
@@ -190,10 +207,18 @@ export function App() {
         {loadError && (
           <p className="problem">{loadError} <button className="quiet" onClick={refresh}>Try again</button></p>
         )}
-        {page === "record" && <RecordView key={route} user={route.slice("record-".length)} me={me} now={now} />}
-        {page !== "record" && !world && !loadError && <p className="loading">Loading markets from Stellar…</p>}
-        {page === "mine" && world && <MyBets world={world} {...shared} />}
-        {page === "markets" && world && <MarketView world={world} route={route} {...shared} />}
+        <Suspense fallback={<p className="loading">Loading…</p>}>
+          {page === "record" && <RecordView key={route} user={route.slice("record-".length)} me={me} now={now} />}
+          {page === "mine" && !world && !loadError && <p className="loading">Loading your bets from Stellar…</p>}
+          {page === "mine" && world && <MyBets world={world} {...shared} />}
+          {page === "markets" && !world && !loadError && (
+            <>
+              {!savedAccount() && <Hero busy={busy !== null} onStart={openAccount} />}
+              <ArenaLoading />
+            </>
+          )}
+          {page === "markets" && world && <MarketView world={world} route={route} {...shared} />}
+        </Suspense>
       </main>
 
       <footer>
@@ -208,8 +233,9 @@ export function App() {
         </p>
       </footer>
 
-      {win && (
-        <WinDialog key={`${win.market.id}.${win.bet.id}`} {...win} onClose={() => { sawWin(win.bet); setWins(wins + 1); }} />
+      <Announcer />
+      {win && celebrated === winKey && (
+        <WinDialog key={winKey} {...win} onClose={() => { sawWin(win.bet); setWins(wins + 1); }} />
       )}
     </>
   );

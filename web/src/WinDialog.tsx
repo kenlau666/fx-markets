@@ -1,9 +1,11 @@
 import { type Bet, type Market, payoutOf, toRate } from "@fx-markets/client";
 import { useEffect, useRef, useState } from "react";
+import { say } from "./audio";
 import { FEE_BPS, SYMBOLS } from "./config";
 import { Envelope } from "./Envelope";
 import { dollars, rate } from "./format";
 import { wordFor } from "./market";
+import { sfx } from "./sfx";
 
 const COINS = 26;
 const COUNT_MS = 1100;
@@ -14,7 +16,7 @@ export function WinDialog({ bet, market: m, onClose }: { bet: Bet; market: Marke
   const amount = payoutOf(m, bet, FEE_BPS);
   const winnings = amount - bet.stake;
   const shown = useCountUp(winnings);
-  useEffect(() => { dialog.current?.showModal(); }, []);
+  useEffect(() => { dialog.current?.showModal(); sfx.win(); say("You win!"); }, []);
 
   return (
     <dialog ref={dialog} className="moment win" aria-labelledby="win-title" onClose={onClose}>

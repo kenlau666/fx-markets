@@ -1,9 +1,11 @@
 import { type Bet, type Market, SEAL_MARGIN, SETTLE_DELAY, type Side, claimsOpen, payoutOf, toRate } from "@fx-markets/client";
 import { useEffect, useRef, useState } from "react";
+import { announce } from "./Announcer";
 import { FEE_BPS, txUrl } from "./config";
 import { Envelope } from "./Envelope";
 import { countdown, dayTime, dollars, rate } from "./format";
 import { wordFor } from "./market";
+import { sfx } from "./sfx";
 import { type Sealing, pickStage, sealingState } from "./sealing";
 import { Outcome } from "./Ticket";
 
@@ -23,7 +25,14 @@ export function SealDialog({ sealing, market: m, mine, now, onClose }: {
   const pending = state === "sending";
   const stage = placed ? pickStage(m, now) : "sealed";
 
-  useEffect(() => { dialog.current?.showModal(); }, []);
+  useEffect(() => { dialog.current?.showModal(); sfx.seal(); }, []);
+  useEffect(() => {
+    if (state === "placed" && now < m.closeAt) {
+      announce("Pick sealed", { sub: "It's on the chain. Nobody can read it." });
+      sfx.sealed();
+    }
+    if (state === "failed") sfx.failed();
+  }, [state]);
   useEffect(() => {
     if (onChain) setCiphertext(new TextDecoder().decode(onChain.sealed).split("\n").slice(1, -2).join(""));
   }, [onChain?.id]);
@@ -60,7 +69,7 @@ export function SealDialog({ sealing, market: m, mine, now, onClose }: {
       )}
       <div className="moment-actions">
         {hash && <a href={txUrl(hash)} target="_blank" rel="noreferrer">See the transaction</a>}
-        {!pending && <button className="primary" autoFocus onClick={() => dialog.current?.close()}>{placed ? "Done" : state === "unsure" ? "Close" : "Go back"}</button>}
+        {!pending && <button className="primary" autoFocus onClick={() => dialog.current?.close()}>{placed ? (stage === "closed" ? "Watch the seals open" : "Done") : state === "unsure" ? "Close" : "Go back"}</button>}
       </div>
     </dialog>
   );

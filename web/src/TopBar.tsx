@@ -1,0 +1,37 @@
+import type { ReactNode } from "react";
+import { setMusic, setSound, useMusicOn, useSoundOn } from "./audio";
+import { Logo } from "./Envelope";
+import { sfx } from "./sfx";
+import "./music";
+
+/** The header, which is the same before and after the app has loaded. */
+export function TopBar({ page, children }: { page: "markets" | "mine" | "record"; children?: ReactNode }) {
+  return (
+    <header className="bar">
+      <a className="name" href="#"><Logo /> fx-markets</a>
+      <nav className="sections" aria-label="Main">
+        <a href="#" aria-current={page === "markets" ? "page" : undefined}>Markets</a>
+        <a href="#mine" aria-current={page === "mine" ? "page" : undefined}>My bets</a>
+      </nav>
+      <Sound />
+      <div className="purse">{children}</div>
+    </header>
+  );
+}
+
+function Sound() {
+  const sound = useSoundOn();
+  const music = useMusicOn();
+  return (
+    <div className="sound">
+      <button className="quiet" aria-pressed={sound} onClick={() => { setSound(!sound); if (!sound) setTimeout(sfx.on, 120); }}>
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <path d="M2 7h4l5-5v16l-5-5H2Z" />
+          <path className="waves" d={sound ? "M14 6q3 4 0 8M16.500 3.500q5 6.500 0 13" : "M14 7l5 6M19 7l-5 6"} />
+        </svg>
+        Sound {sound ? "on" : "off"}
+      </button>
+      {sound && <button className="quiet" aria-pressed={music} onClick={() => setMusic(!music)}>Music {music ? "on" : "off"}</button>}
+    </div>
+  );
+}

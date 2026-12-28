@@ -3,26 +3,45 @@ import {
 } from "@fx-markets/client";
 import { useEffect, useState } from "react";
 import type { ViewProps } from "./App";
-import { FEE_BPS, MARKETS, MIN_STAKE } from "./config";
+import { CURRENCIES, FEE_BPS, MARKETS, MIN_STAKE } from "./config";
 import { explain } from "./errors";
-import { clock, dayTime, dollars, rate } from "./format";
-import { canSettle, wordFor } from "./market";
+import { ago, dayTime, dollars, gap, rate } from "./format";
+import { LateNotice } from "./LateNotice";
+import { type Spot, canSettle, wordFor } from "./market";
+import { Coin, Countdown, Rolling } from "./numbers";
 import { rememberPick, rememberedPick } from "./picks";
+import { Pool, PoolNotes, Split, sidesOf, useArrivals } from "./Pool";
 import { SealDialog } from "./SealDialog";
 import { type Sealing, mayHaveLanded, sealingState, stakeProblem } from "./sealing";
-import type { ShownBet } from "./use-bets";
+import { sfx } from "./sfx";
+import { type ShownBet, useBets } from "./use-bets";
+import { useMoments } from "./use-moments";
+import { type Opening, useOpening } from "./use-opening";
 
 const STAKES = [5, 10, 25, 50];
 const SIDES: Side[] = ["Weaker", "Stronger"]; // above, below
 const RECHECK_MS = 5_000;
 
-type Props = Omit<ViewProps, "history" | "activity"> & { market: Market; bets: ShownBet[] };
+type Props = Omit<ViewProps, "history" | "activity"> & { market: Market };
 
+/** The face-off: above against below, with the sealed envelopes in between. Bets are made on it, and it shows how they end. */
 export function Ticket(props: Props) {
-  const { market: m, world, now, refresh } = props;
+  const { market: m, world, account, now, refresh } = props;
   // Kept here, so that a bet on its way isn't forgotten when betting closes.
   const [sealing, setSealing] = useState<Sealing | null>(null);
+  const [side, setSide] = useState<Side | null>(null);
+  const [chosen, setChosen] = useState<number | null>(null);
   const state = sealing && sealingState(sealing, world.mine);
+  const me = account?.publicKey() ?? null;
+  const mine = world.mine.filter((b) => b.marketId === m.id);
+
+  const known = useBets(m, now);
+  const opening = useOpening(m, known, now);
+  const arrived = useArrivals(opening.bets, (fresh) => { if (fresh.some((b) => b.user !== me)) sfx.arrive(); });
+  const open = now < m.closeAt;
+  const left = m.closeAt - now;
+  const settled = m.outcome !== "Pending" && !opening.running;
+  useMoments(m, now, mine);
 
   // The network may have taken the bet without telling us. The chain will.
   useEffect(() => {
@@ -31,23 +50,104 @@ export function Ticket(props: Props) {
     return () => clearInterval(timer);
   }, [state, refresh]);
 
+  const mood = open ? (left <= 10 ? "last-ten" : left <= 60 ? "last-minute" : "") : now < m.closeAt + SEAL_MARGIN ? "waiting" : opening.running ? "opening" : "";
+  const totals = sidesOf(opening.bets);
   return (
-    <>
-      {now < m.closeAt ? <BetTicket {...props} setSealing={setSealing} /> : <ClosedTicket {...props} />}
+    <section className={`ticket ${open ? "dock" : "over"} ${side && open ? "unfolded" : ""} ${mood}`} aria-label={open ? "Place a bet" : "Result"}>
+      <MatchHead {...{ market: m, now }} spot={world.spots[m.currency]} title={account ? "h1" : "h2"} />
+      <Split {...{ market: m, opening, now }} />
+      <div key={arrived.size} className={`ring ${arrived.size ? "bump" : ""}`} role="group" aria-label="Above or below">
+        {SIDES.map((s) => (
+          <Panel
+            key={s} side={s} market={m} open={open} picked={side} settled={settled}
+            total={s === "Weaker" ? totals.above : totals.below} opening={opening}
+            onPick={() => { sfx.pick(); setSide(s === side ? null : s); }}
+          />
+        ))}
+        <Pool {...{ market: m, opening, arrived, me, now, chosen }} choose={setChosen} />
+        {open && left <= 10 && left > 0 && <b key={left} className="final" aria-hidden="true">{left}</b>}
+      </div>
+      <LateNotice world={world} now={now} />
+      {open ? <BetForm {...props} {...{ side, setSide, setSealing }} /> : <Steps {...props} bets={known} opened={opening.done && !opening.running} />}
+      {mine.length > 0 && (
+        <ul className="mine-here">
+          {mine.map((b) => {
+            const pick = b.pick ?? rememberedPick(b);
+            return (
+              <li key={b.id}>
+                {pick && <Arrow side={pick} />} You sealed {pick ? <strong>{wordFor(pick)}</strong> : "a pick"} for {dollars(b.stake)}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <PoolNotes {...{ market: m, opening, me, now, chosen }} />
       {sealing && <SealDialog {...{ sealing, now }} market={m} mine={world.mine} onClose={() => setSealing(null)} />}
-    </>
+    </section>
   );
 }
 
-/** On a phone this is docked to the bottom, and unfolds once a side is picked. */
-function BetTicket({ market: m, world, account, balance, busy, act, openAccount, setSealing }: Props & {
+/** One corner. A button while betting is open, then where its side of the pool adds up. */
+function Panel({ side: s, market: m, open, picked, settled, total, opening, onPick }: {
+  side: Side; market: Market; open: boolean; picked: Side | null; settled: boolean; total: bigint; opening: Opening; onPick: () => void;
+}) {
+  const strike = rate(toRate(m.strike));
+  const name = <><Arrow side={s} /> <b>{s === "Weaker" ? "Above" : "Below"}</b></>;
+  if (open) {
+    return (
+      <div className="sides">
+        <button className={`side ${s}`} aria-pressed={s === picked} onClick={onPick}>{name} <span>{strike}</span></button>
+      </div>
+    );
+  }
+  const result = !settled || m.outcome === "Void" ? "" : m.outcome === s ? "won" : "lost";
+  const { latest } = opening;
+  return (
+    <div className={`side ${s} ${result}`}>
+      {name}
+      {opening.bets.some((b) => b.side) && <strong key={String(total)} className="total">{dollars(total)}</strong>}
+      {latest?.side === s && <i key={latest.id} className="gain" aria-hidden="true">+{dollars(latest.stake)}</i>}
+      {result === "won" && <em className="stamp">Wins</em>}
+    </div>
+  );
+}
+
+/** What this market asks, where the rate is now, and how long is left. */
+function MatchHead({ market: m, spot, now, title: Title }: { market: Market; spot?: Spot; now: number; title: "h1" | "h2" }) {
+  const strike = toRate(m.strike);
+  const settled = m.settlePrice > 0n ? toRate(m.settlePrice) : null;
+  const shown = settled ?? spot?.rate;
+  const side: Side | null = !shown ? null : shown >= strike ? "Weaker" : "Stronger";
+  return (
+    <header className="market-head">
+      <Coin currency={m.currency} />
+      <div>
+        <Title>USD/{m.currency} above or below {rate(strike)}?</Title>
+        <p>{isQuick(m) && <span className="tag">Quick</span>}{CURRENCIES[m.currency]}, {dayTime(m.settleAt)}</p>
+      </div>
+      {shown && side && (
+        <dl className="prices">
+          <div className={side}>
+            <dt>{settled ? "It ended at" : `Reflector, ${ago(now - spot!.at)}`}</dt>
+            <dd>
+              <Rolling text={rate(shown, settled ? strike : undefined)} />
+              <small><Arrow side={side} /> {gap(shown, strike)} {wordFor(side)}</small>
+            </dd>
+          </div>
+        </dl>
+      )}
+      <Countdown market={m} now={now} />
+    </header>
+  );
+}
+
+/** Once a side is picked, this slides up from the bottom of a phone. */
+function BetForm({ market: m, account, balance, busy, act, openAccount, side, setSide, setSealing }: Props & {
+  side: Side | null; setSide: (s: Side | null) => void;
   setSealing: React.Dispatch<React.SetStateAction<Sealing | null>>;
 }) {
-  const [side, setSide] = useState<Side | null>(null);
   const [stake, setStake] = useState("10");
-  const strike = rate(toRate(m.strike));
   const amount = BigInt(Math.round((Number(stake) || 0) * 100)) * (UNIT / 100n);
-  const mine = world.mine.filter((b) => b.marketId === m.id);
   const problem = side ? stakeProblem(amount, MIN_STAKE, balance) : "Pick a side";
 
   const bet = async () => {
@@ -74,61 +174,39 @@ function BetTicket({ market: m, world, account, balance, busy, act, openAccount,
   };
 
   return (
-    <section className={`ticket dock ${side ? "unfolded" : ""}`} aria-label="Place a bet">
-      <h2>Where will it be at {clock(m.settleAt)} UTC?</h2>
-      <div className="sides" role="group" aria-label="Your pick">
-        {SIDES.map((s) => (
-          <button key={s} className={s} aria-pressed={s === side} onClick={() => setSide(s === side ? null : s)}>
-            <Arrow side={s} /> {s === "Weaker" ? "Above" : "Below"} <span>{strike}</span>
-          </button>
+    <div className="ticket-more">
+      <div className="stakes" role="group" aria-label="Your stake in test dollars">
+        {STAKES.map((n) => (
+          <button key={n} aria-pressed={String(n) === stake} onClick={() => { sfx.click(); setStake(String(n)); }}>${n}</button>
         ))}
+        <label>
+          <span aria-hidden="true">$</span>
+          <input
+            type="number" inputMode="decimal" min={Number(MIN_STAKE / UNIT)} step="1" value={stake} aria-label="Other amount"
+            onChange={(e) => setStake(e.target.value)}
+          />
+        </label>
       </div>
-      <div className="ticket-more">
-        <div className="stakes" role="group" aria-label="Your stake in test dollars">
-          {STAKES.map((n) => (
-            <button key={n} aria-pressed={String(n) === stake} onClick={() => setStake(String(n))}>${n}</button>
-          ))}
-          <label>
-            <span aria-hidden="true">$</span>
-            <input
-              type="number" inputMode="decimal" min={Number(MIN_STAKE / UNIT)} step="1" value={stake} aria-label="Other amount"
-              onChange={(e) => setStake(e.target.value)}
-            />
-          </label>
-        </div>
-        {account ? (
-          <button className="primary" disabled={busy || problem !== null} onClick={bet}>
-            {problem ?? `Seal my pick and bet ${dollars(amount)}`}
-          </button>
-        ) : (
-          <button className="primary" disabled={busy} onClick={openAccount}>Create a test account to bet</button>
-        )}
-        <p className="hint">
-          Win, and you get your stake back plus a share of the losing stakes. How big a share, nobody knows until the
-          seals open.{" "}
-          {isQuick(m)
-            ? `Betting closes two minutes before the price, and payouts follow about ${SETTLE_DELAY / 60 + 1} minutes after it.`
-            : `Betting closes ${Math.round((m.settleAt - m.closeAt) / 3600)} hours before the price, so that waiting until the last minute helps less.`}
-        </p>
-      </div>
-      {mine.length > 0 && (
-        <ul className="mine-here">
-          {mine.map((b) => {
-            const pick = rememberedPick(b);
-            return (
-              <li key={b.id}>
-                {pick && <Arrow side={pick} />} You sealed {pick ? <strong>{wordFor(pick)}</strong> : "a pick"} for {dollars(b.stake)}
-              </li>
-            );
-          })}
-        </ul>
+      {account ? (
+        <button className="primary" disabled={busy || problem !== null} onClick={bet}>
+          {problem ?? `Seal my pick and bet ${dollars(amount)}`}
+        </button>
+      ) : (
+        <button className="primary" disabled={busy} onClick={openAccount}>{busy ? "Creating your account…" : "Create a test account to bet"}</button>
       )}
-    </section>
+      <p className="hint">
+        {!account && "No sign-up, no wallet: the account is a test one, with 1,000 test dollars. "}
+        Win, and you get your stake back plus a share of the losing stakes. How big a share, nobody knows until the seals open.{" "}
+        {isQuick(m)
+          ? `Betting closes two minutes before the price, and payouts follow about ${SETTLE_DELAY / 60 + 1} minutes after it.`
+          : `Betting closes ${Math.round((m.settleAt - m.closeAt) / 3600)} hours before the price, so that waiting until the last minute helps less.`}
+      </p>
+    </div>
   );
 }
 
 /** What happens after betting closes, in order, with a button for whatever is due. Anyone can press them. */
-function ClosedTicket({ market: m, world, bets, account, busy, now, act }: Props) {
+function Steps({ market: m, world, bets, opened, account, busy, now, act }: Props & { bets: ShownBet[]; opened: boolean }) {
   const unopened = bets.filter((b) => !b.pick);
   const picksOut = now >= m.closeAt + SEAL_MARGIN;
   const due = now >= m.settleAt + SETTLE_DELAY;
@@ -147,8 +225,8 @@ function ClosedTicket({ market: m, world, bets, account, busy, now, act }: Props
     act("Settling on the oracle price", "Settled.", () => invoke(TESTNET, MARKETS, account!, "settle", u64(m.id)));
 
   return (
-    <section className="ticket" aria-label="Result">
-      <h2>{settled ? <Outcome market={m} /> : "Betting is closed"}</h2>
+    <div className="ticket-more">
+      <h2>{settled ? <Outcome market={m} /> : opened ? "The picks are out. Now the price decides." : "Betting is closed"}</h2>
       <ol className="steps">
         <li className="done">Betting closed at {dayTime(m.closeAt)}</li>
         <li className={m.opened === m.bets ? "done" : "now"}>
@@ -173,7 +251,7 @@ function ClosedTicket({ market: m, world, bets, account, busy, now, act }: Props
         </li>
       </ol>
       {!settled && <p className="hint">Our keeper does each step. Anyone else can too, once the price is on testnet.</p>}
-    </section>
+    </div>
   );
 }
 
