@@ -1,4 +1,4 @@
-import { SEAL_MARGIN, SETTLE_DELAY, toRate } from "@fx-markets/client";
+import { SEAL_MARGIN, SETTLE_DELAY, isQuick, toRate } from "@fx-markets/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { useEffect, useState } from "react";
 import { CURRENCIES, KEEPER, accountUrl } from "./config";
@@ -7,7 +7,7 @@ import { explain } from "./errors";
 import { change, countdown, dayTime, dollars, rate } from "./format";
 import { type AccountRecord, loadRecord, wordFor } from "./market";
 import { shorten } from "./Pool";
-import type { Round } from "./record";
+import { type Round, type Score, isSealed } from "./record";
 import { Arrow } from "./Ticket";
 
 const SHOWN = 20;
@@ -49,7 +49,11 @@ export function RecordView({ user, me, now }: { user: string; me: string | null;
     return <Nothing title="No bets yet">{mine ? "Your" : "This"} account hasn't bet on anything, so there is no record to show.</Nothing>;
   }
 
-  const decided = record.won + record.lost;
+  const { longer, quick } = record;
+  const decided = longer.won + longer.lost;
+  const refunded = longer.refunded + quick.refunded;
+  const anyQuick = record.rounds.some((r) => isQuick(r.market));
+  const anyLonger = record.rounds.some((r) => !isQuick(r.market));
   const rounds = all ? record.rounds : record.rounds.slice(0, SHOWN);
   const sealed = record.rounds.filter((r) => isSealed(r, now)).length;
   return (
@@ -59,24 +63,33 @@ export function RecordView({ user, me, now }: { user: string; me: string | null;
           <h1>{mine ? "Your track record" : "Track record"}</h1>
           <p>Account <a href={accountUrl(user)}>{shorten(user)}</a>, with test money</p>
         </div>
-        <dl className="prices score">
-          <div><dt>Markets won</dt><dd>{decided ? `${record.won} of ${decided}` : "None yet"}</dd></div>
-          <div><dt>Profit</dt><dd>{change(record.profit)} {decided > 0 && <small>on {dollars(record.staked)} staked</small>}</dd></div>
-          <div><dt>Undecided</dt><dd>{record.undecided}</dd></div>
-        </dl>
+        {anyLonger && (
+          <dl className="prices score">
+            <div><dt>Markets won</dt><dd>{decided ? `${longer.won} of ${decided}` : "None decided yet"}</dd></div>
+            {decided > 0 && <div><dt>Profit</dt><dd>{change(longer.profit)} <small>on {dollars(longer.staked)} staked</small></dd></div>}
+            {longer.undecided > 0 && <div><dt>Undecided</dt><dd>{longer.undecided}</dd></div>}
+          </dl>
+        )}
       </header>
       {error && <p className="problem">This may be out of date. {error}</p>}
 
       <div className="record-share">
         <p>
-          Each pick was sealed until betting closed, so nobody could copy it, and opened by itself after that.
-          {sealed > 0 && ` ${sealed === 1 ? "One market is" : `${sealed} markets are`} still sealed: nobody can read ${sealed === 1 ? "that pick" : "those picks"} yet, not even us.`}
+          {!anyLonger && `This account has bet only on ${anyQuick ? "quick markets" : "markets our keeper didn't open"} so far, and those don't count towards a record. `}
+          Sealed picks open after betting closes.
+          {sealed > 0 && ` ${sealed === 1 ? "One market here is" : `${sealed} markets here are`} still sealed.`}
         </p>
         <CopyLink user={user} />
       </div>
       {mine && (
         <p className="hint">
-          Sharing this tells people which account is yours. They can then see when you bet and how much, but still not which way until betting closes.
+          Sharing this tells people which account is yours. They can then see when you bet and how much, but not read a pick until betting closes.
+          If you have two bets on one currency, the first to open hints at the other.
+        </p>
+      )}
+      {anyQuick && (
+        <p className="record-quick">
+          <strong>Quick markets: {inWords(quick)}</strong>{anyLonger && ", not counted above"}. One settles every ten minutes, and betting just before it closes is easy to win.
         </p>
       )}
 
@@ -87,10 +100,10 @@ export function RecordView({ user, me, now }: { user: string; me: string | null;
         <h2>How much this tells you</h2>
         <div>
           <p><strong>It may be one of many accounts.</strong> Anyone can open several, bet differently with each, and share only the one that did well. The chain can't show that.</p>
-          <p><strong>Betting late is easier.</strong> Someone who waits until betting closes, then takes the side the rate is on, is right about 8 times in 10.</p>
+          <p><strong>Betting late is easier.</strong> On a week of real prices, always taking the side the rate is on as betting closes was right about 8 times in 10, and about 9 in 10 without the close calls. This page doesn't show how late a bet was made.</p>
           <p>
-            <strong>What counts:</strong> {record.latest ? `the latest ${record.latest} bets` : "every bet"} on markets our keeper opened.
-            Several bets on one market count as one result. Refunds are neither wins nor losses{record.refunded > 0 && ` (${record.refunded} so far)`}.
+            <strong>What counts:</strong> {record.latest ? `the latest ${record.latest} bets` : "every bet"} on the longer markets our keeper opened.
+            Several bets on one market count as one result. Refunds are neither wins nor losses{refunded > 0 && ` (${refunded} so far)`}.
           </p>
           {record.elsewhere > 0 && (
             <p>
@@ -104,8 +117,15 @@ export function RecordView({ user, me, now }: { user: string; me: string | null;
   );
 }
 
-/** Can still nobody read a pick here? */
-const isSealed = (r: Round, now: number) => r.unopened > 0n && now < r.market.closeAt + SEAL_MARGIN;
+/** "2 of 3, +$9.80, 1 undecided" */
+function inWords(s: Score): string {
+  const decided = s.won + s.lost;
+  return [
+    ...(decided ? [`${s.won} of ${decided} won`, change(s.profit)] : []),
+    ...(s.undecided ? [`${s.undecided} undecided`] : []),
+    ...(s.refunded ? [`${s.refunded} refunded`] : []),
+  ].join(", ");
+}
 
 function Row({ round, now }: { round: Round; now: number }) {
   const { market: m, above, below, unopened, result } = round;
@@ -130,7 +150,7 @@ function Row({ round, now }: { round: Round; now: number }) {
             {sides.length === 1 && unopened === 0n ? <><Arrow side={sides[0]} /> {wordFor(sides[0])}</> : "above or below"} {line}
           </a>
         </h2>
-        <p>{dollars(round.stake)} on {dayTime(m.settleAt)}{!(m.currency in CURRENCIES) && ", not in this app"}</p>
+        <p>{isQuick(m) && <span className="tag">Quick</span>}{dollars(round.stake)} on {dayTime(m.settleAt)}{!(m.currency in CURRENCIES) && ", not in this app"}</p>
         {sides.length > 0 && (sides.length > 1 || unopened > 0n) && (
           <p className="hint">
             {[...sides.map((s) => `${dollars(s === "Weaker" ? above : below)} ${wordFor(s)}`), ...(unopened > 0n ? [`${dollars(unopened)} not open`] : [])].join(", ")}

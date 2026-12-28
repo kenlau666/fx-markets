@@ -6,7 +6,7 @@ import {
 import { CURRENCIES, FEE_BPS, KEEPER, MARKETS, MIRROR } from "./config";
 import { type HouseMoney, findHouseMoney } from "./house";
 import type { History } from "./rates";
-import { type TrackRecord, trackRecord } from "./record";
+import { type TrackRecord, latestBets, trackRecord } from "./record";
 import type { Spot, World } from "./world";
 
 export * from "./world";
@@ -74,15 +74,14 @@ export interface AccountRecord extends TrackRecord {
 
 /** Any account's track record. Loaded only when someone looks at it. */
 export async function loadRecord(user: string): Promise<AccountRecord> {
-  const bets = await loadUserBets(MARKETS, user, RECORD_BETS + 1);
-  const more = bets.length > RECORD_BETS;
-  const covered = more ? bets.slice(1) : bets; // they come oldest first
-  const ids = [...new Set(covered.map((b) => b.marketId))];
+  // One more than it covers, to see whether there are any older ones.
+  const { bets, latest } = latestBets(await loadUserBets(MARKETS, user, RECORD_BETS + 1), RECORD_BETS);
+  const ids = [...new Set(bets.map((b) => b.marketId))];
   const markets = new Map(ids.flatMap((id) => (final.has(id) ? [[id, final.get(id)!]] : [])));
   for (const m of await loadMarkets(MARKETS, ids.filter((id) => !markets.has(id)))) markets.set(m.id, m);
   await findHouse([...markets.values()]);
   const now = Math.floor(Date.now() / 1000);
-  return { ...trackRecord(covered, markets, (id) => house.markets.has(id), now, FEE_BPS), latest: more ? RECORD_BETS : undefined };
+  return { ...trackRecord(bets, markets, (id) => house.markets.has(id), now, FEE_BPS), latest };
 }
 
 export const loadBetsIn = (m: Market) => loadMarketBets(MARKETS, m);

@@ -304,6 +304,9 @@ aside { position: sticky; top: 20px; display: grid; gap: 28px; }
 .record-share button { flex: none; }
 .record-share + .hint { max-width: 80ch; }
 .record-link { width: min(100%, 320px); padding: 0.4em 0.8em; border: 1px solid var(--line); border-radius: 10px; background: var(--night); }
+.record-quick { max-width: 80ch; margin-top: 14px; color: var(--soft); }
+.record-quick strong { color: var(--text); }
+.tag { margin-right: 8px; padding: 0.1em 0.6em; border: 1px solid var(--line); border-radius: 99px; font-size: 0.8125rem; font-weight: 650; }
 .record-share ~ .slips { margin-top: 20px; }
 .record-share ~ .rules { margin-top: 28px; }
 .record-more { margin-top: 24px; }
