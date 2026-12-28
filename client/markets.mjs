@@ -1,6 +1,7 @@
 // The markets contract: encoding its arguments, reading its storage, working out payouts.
 import { xdr } from "@stellar/stellar-sdk";
-import { TESTNET, address, i128, invoke, readEntries, symbol, u32, u64 } from "./stellar.mjs";
+import { TESTNET, TxError, address, i128, invoke, invokeWithSpare, readEntries, symbol, u32, u64 } from "./stellar.mjs";
+import { Buffer } from "buffer";
 import { openSeal, sealPick } from "./seal.mjs";
 
 /** @import { Side } from "./seal.mjs" */
@@ -58,6 +59,7 @@ export const MARKET_ERRORS = /** @type {Record<number, string>} */ ({
  * @property {number} id
  * @property {string} user
  * @property {bigint} stake
+ * @property {string} commitment The hash of the pick, in hex. No two bets share one.
  * @property {Uint8Array} sealed
  * @property {Side} [pick]       Undefined until opened.
  * @property {boolean} paid
@@ -128,6 +130,7 @@ export async function loadBets(contract, refs) {
           ...refs[i],
           user: b.user,
           stake: BigInt(b.stake),
+          commitment: Buffer.from(b.commitment).toString("hex"),
           sealed: new Uint8Array(b.sealed),
           pick: b.pick[0]?.[0],
           paid: b.paid,
@@ -157,29 +160,44 @@ export async function loadUserBets(contract, user, limit = 300) {
 }
 
 /**
+ * Bet slots each bet reserves after the one it expects. A transaction names the storage it
+ * may write before it runs, and a bet's slot is its number. So of several bets sent at
+ * once, all but the first find their slot taken and need one further on. Every slot also
+ * reserves room to write a bet, and a ledger has room for about 290 of those: more slots
+ * would let fewer bets into each ledger.
+ */
+const SPARE_SLOTS = 15;
+const BET_BYTES = 1000; // about 940 with our seals
+const BET_TRIES = 6;
+
+/**
  * Seal a pick and bet on it. Resolves to the bet's number in the market.
  *
- * A transaction names the storage it will write before it runs, and a bet's slot is its
- * number. So when several bets on one market land in the same ledger, the first takes the
- * slot and the others fail without moving any money. Those are prepared again and resent.
+ * It is sent again only when the last try certainly moved no money. A `TxError` with the
+ * outcome "unknown" means the bet may be on the chain: look for its commitment there.
  * @param {string} contract
  * @param {Keypair} keypair
  * @param {{ id: number, closeAt: number }} market
  * @param {Side} side
  * @param {bigint} stake
+ * @param {{ onSealed?: (commitment: string) => void, onRetry?: (e: TxError) => void }} [on]
+ *   `onSealed` gets the bet's hash before anything is sent, so the pick can be kept with it.
  */
-export async function placeBet(contract, keypair, market, side, stake) {
+export async function placeBet(contract, keypair, market, side, stake, on = {}) {
   const user = keypair.publicKey();
   const { commitment, sealed } = await sealPick({ contract, marketId: market.id, user }, side, market.closeAt);
+  on.onSealed?.(Buffer.from(commitment).toString("hex"));
+  const args = [address(user), u64(market.id), i128(stake), xdr.ScVal.scvBytes(commitment), xdr.ScVal.scvBytes(sealed)];
+  const spareSlots = (/** @type {number} */ betId) => ({
+    keys: Array.from({ length: SPARE_SLOTS }, (_, i) => key("Bet", u64(market.id), u32(betId + 1 + i))),
+    bytesEach: BET_BYTES,
+  });
   for (let tries = 1; ; tries++) {
     try {
-      return await invoke(
-        TESTNET, contract, keypair, "bet",
-        address(user), u64(market.id), i128(stake), xdr.ScVal.scvBytes(commitment), xdr.ScVal.scvBytes(sealed),
-      );
+      return await invokeWithSpare(TESTNET, contract, keypair, "bet", args, spareSlots);
     } catch (e) {
-      const lostTheSlot = e instanceof Error && e.message.startsWith("bet: FAILED");
-      if (!lostTheSlot || tries === 6) throw e;
+      if (!(e instanceof TxError) || e.outcome === "unknown" || tries === BET_TRIES) throw e;
+      on.onRetry?.(e);
       await new Promise((r) => setTimeout(r, Math.random() * 4000 * tries)); // spread them out
     }
   }

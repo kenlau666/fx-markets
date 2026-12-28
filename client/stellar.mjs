@@ -214,6 +214,14 @@ export function invoke(net, contractId, keypair, method, ...args) {
 }
 
 /**
+ * More storage than the simulation used: keys the call may turn out to need, and the size
+ * each may have. If someone else fills one first, the network still counts its size as
+ * written by this transaction, so without the bytes the call fails even if it found a slot.
+ * @template K
+ * @typedef {{ keys: K[], bytesEach: number }} Spare
+ */
+
+/**
  * `invoke`, for a call whose storage slots depend on what lands before it. A transaction
  * names the storage it may write in advance, so name more of it than the simulation did.
  * @param {Network} net
@@ -221,14 +229,17 @@ export function invoke(net, contractId, keypair, method, ...args) {
  * @param {Keypair} keypair
  * @param {string} method
  * @param {xdr.ScVal[]} args
- * @param {(simulated: any) => xdr.ScVal[]} spare Extra keys, given the simulation's result.
+ * @param {(simulated: any) => Spare<xdr.ScVal>} spare Given the simulation's result.
  */
 export function invokeWithSpare(net, contractId, keypair, method, args, spare) {
-  return submit(net, keypair, new Contract(contractId).call(method, ...args), method, (simulated) =>
-    spare(simulated).map((key) => entryKey(contractId, key)));
+  return submit(net, keypair, new Contract(contractId).call(method, ...args), method, (simulated) => {
+    const { keys, bytesEach } = spare(simulated);
+    return { keys: keys.map((key) => entryKey(contractId, key)), bytesEach };
+  });
 }
 
-const TX_SECONDS = 60;
+/** The network drops a transaction it hasn't fitted in after about four ledgers (20 s). */
+const TX_SECONDS = 40;
 /** Offered per spare slot, in stroops. Several times the going rate; what isn't used comes back. */
 const SPARE_SLOT_FEE = 5_000n;
 /** Extra instructions for a call that runs on a different state than it was simulated on. */
@@ -240,7 +251,7 @@ const INSTRUCTION_LEEWAY = 2_000_000;
  * @param {Keypair} keypair
  * @param {xdr.Operation} op
  * @param {string} [label] Named in errors.
- * @param {(simulated: any) => xdr.LedgerKey[]} [spare] See `invokeWithSpare`.
+ * @param {(simulated: any) => Spare<xdr.LedgerKey>} [spare] See `invokeWithSpare`.
  * @returns {Promise<{ hash: string, value: any }>}
  */
 export async function submit(net, keypair, op, label = "transaction", spare = undefined) {
@@ -253,10 +264,11 @@ export async function submit(net, keypair, op, label = "transaction", spare = un
   const sim = await server.simulateTransaction(tx, spare && { cpuInstructions: INSTRUCTION_LEEWAY });
   if (rpc.Api.isSimulationError(sim)) throw new Error(`${label}: ${sim.error}`);
   if (spare) {
-    const keys = spare(sim.result && scValToNative(sim.result.retval));
-    const { resourceFee } = sim.transactionData.build();
+    const { keys, bytesEach } = spare(sim.result && scValToNative(sim.result.retval));
+    const { resources, resourceFee } = sim.transactionData.build();
     sim.transactionData
       .appendFootprint([], keys)
+      .setResources(resources.instructions, resources.diskReadBytes, resources.writeBytes + keys.length * bytesEach)
       .setResourceFee((resourceFee + BigInt(keys.length) * SPARE_SLOT_FEE).toString());
   }
   const prepared = rpc.assembleTransaction(tx, sim).build();

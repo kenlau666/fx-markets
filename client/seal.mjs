@@ -7,13 +7,45 @@
 import { hash } from "@stellar/stellar-sdk";
 import { Buffer } from "buffer";
 import { mainnetClient, roundAt, timelockDecrypt, timelockEncrypt } from "tlock-js";
-import { address } from "./stellar.mjs";
+import { address, withRetries } from "./stellar.mjs";
 
 /**
  * Seconds between betting closing and seals opening. A ledger's clock can run a little
  * behind real time, so without a gap a bet could still land after the first seals open.
  */
 export const SEAL_MARGIN = 30;
+
+const network = mainnetClient();
+/**
+ * drand limits how often it may be asked, and its answers never change: every bet needs the
+ * chain's details, and every seal in a market the same round's key. So ask once for each.
+ */
+const drand = {
+  options: network.options,
+  latest: () => network.latest(),
+  get: remember((/** @type {number} */ round) => network.get(round)),
+  chain: () => ({ baseUrl: network.chain().baseUrl, info: chainInfo }),
+};
+const chainInfo = remember(() => network.chain().info());
+
+/**
+ * Keep the answer to each question, but not a failure.
+ * @template {any[]} Q, A
+ * @param {(...question: Q) => Promise<A>} ask
+ * @returns {(...question: Q) => Promise<A>}
+ */
+function remember(ask) {
+  const answers = new Map();
+  return (...question) => {
+    const [key] = question;
+    let answer = answers.get(key);
+    if (!answer) {
+      answers.set(key, (answer = withRetries(() => ask(...question), { tries: 4 })));
+      answer.catch(() => answers.delete(key));
+    }
+    return answer;
+  };
+}
 
 /** @typedef {"Stronger" | "Weaker"} Side */
 /** @typedef {{ contract: string, marketId: number, user: string }} BetOwner */
@@ -39,7 +71,7 @@ export function commitmentHash({ contract, marketId, user }, side, salt) {
 
 /** The drand round whose signature opens a market's seals. @param {number} closeAt Unix seconds. */
 export async function sealRound(closeAt) {
-  return roundAt((closeAt + SEAL_MARGIN) * 1000, await mainnetClient().chain().info()) + 1;
+  return roundAt((closeAt + SEAL_MARGIN) * 1000, await drand.chain().info()) + 1;
 }
 
 /**
@@ -49,7 +81,7 @@ export async function sealRound(closeAt) {
  * @returns {Promise<string | undefined>}
  */
 export async function drandKey(round) {
-  const { hash: chain } = await mainnetClient().chain().info();
+  const { hash: chain } = await drand.chain().info();
   const r = await fetch(`https://api.drand.sh/${chain}/public/${round}`);
   if (r.ok) return (await r.json()).signature;
   if (r.status === 404 || r.status === 425) return undefined;
@@ -65,7 +97,7 @@ export async function drandKey(round) {
 export async function sealPick(bet, side, closeAt) {
   const salt = crypto.getRandomValues(new Uint8Array(32));
   const pick = Buffer.concat([Buffer.from([side === "Stronger" ? 1 : 0]), salt]);
-  const sealed = Buffer.from(await timelockEncrypt(await sealRound(closeAt), pick, mainnetClient()), "utf8");
+  const sealed = Buffer.from(await timelockEncrypt(await sealRound(closeAt), pick, drand), "utf8");
   return { commitment: commitmentHash(bet, side, salt), sealed };
 }
 
@@ -75,7 +107,7 @@ export async function sealPick(bet, side, closeAt) {
  * @returns {Promise<{ side: Side, salt: Uint8Array }>}
  */
 export async function openSeal(sealed) {
-  const pick = await timelockDecrypt(Buffer.from(sealed).toString("utf8"), mainnetClient());
+  const pick = await timelockDecrypt(Buffer.from(sealed).toString("utf8"), drand);
   if (pick.length !== 33 || pick[0] > 1) throw new Error("this seal does not hold a pick");
   return { side: pick[0] === 1 ? "Stronger" : "Weaker", salt: new Uint8Array(pick.subarray(1)) };
 }

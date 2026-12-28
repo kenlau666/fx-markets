@@ -15,20 +15,20 @@
 //    without their help, and checks every balance to the last unit.
 //
 // Set CURRENCY=MXN (or NGN, INR, ...) to use another currency.
-import { createHash, randomBytes } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { Address, Asset as ClassicAsset, Keypair, Operation, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { randomBytes } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import { Address, Asset as ClassicAsset, Keypair, Operation, xdr } from "@stellar/stellar-sdk";
 import {
   MAINNET, RESOLUTION, SEAL_MARGIN, SETTLE_DELAY, TESTNET, UNIT,
-  assetScVal, drandKey, fmtTime, i128, invoke, loadMarketBets, loadMarkets, marketParams, openBet,
-  payoutOf, placeBet, read, relayOnce, rpcServer, sealRound, sendAndWait, submit, u32, u64,
+  assetScVal, drandKey, fmtTime, invoke, loadMarketBets, loadMarkets, marketParams, openBet,
+  payoutOf, placeBet, read, relayOnce, sealRound, submit, u32, u64,
 } from "./lib.mjs";
+import { deployMarkets, deployMirror, fund, onboard, short } from "./testbed.mjs";
 
 const dep = JSON.parse(readFileSync(new URL("../deployments/testnet.json", import.meta.url), "utf8"));
 const CURRENCY = process.env.CURRENCY ?? "BRL";
 const FEE_BPS = 200;
 const START = 100n * UNIT; // what each player begins with
-const server = rpcServer(TESTNET);
 const tty = process.stdout.isTTY;
 const bold = (s) => (tty ? `\x1b[1m${s}\x1b[0m` : s);
 const dim = (s) => (tty ? `\x1b[2m${s}\x1b[0m` : s);
@@ -65,23 +65,12 @@ async function main() {
   ]);
   say(`TUSD ${token}: each player has ${tusdFmt(START)}`);
 
-  await ensureWasm(dep.mirrorWasmHash, "mirror_oracle");
-  await ensureWasm(dep.marketsWasmHash, "markets");
-  const mirror = await deploy(stranger, dep.mirrorWasmHash, [
-    new Address(stranger.publicKey()).toScVal(),
-    assetScVal("USD"),
-    u32(14),
-    u32(RESOLUTION),
-    xdr.ScVal.scvVec([assetScVal(CURRENCY)]),
-    xdr.ScVal.scvString(`Reflector FX on Stellar mainnet (${MAINNET.oracle})`),
-  ], "mirror");
-  const markets = await deploy(issuer, dep.marketsWasmHash, [
-    new Address(token).toScVal(),
-    new Address(mirror).toScVal(),
-    i128(UNIT), // smallest stake
-    u32(FEE_BPS),
-    new Address(feeTo.publicKey()).toScVal(),
-  ], "markets");
+  const { value: mirror, hash: mirrorTx } = await deployMirror(stranger, dep.mirrorWasmHash, [CURRENCY]);
+  note("deploy_mirror", mirrorTx);
+  const { value: markets, hash: marketsTx } = await deployMarkets(issuer, dep.marketsWasmHash, {
+    token, mirror, feeBps: FEE_BPS, feeTo: feeTo.publicKey(),
+  });
+  note("deploy_markets", marketsTx);
   Object.assign(run.contracts, { token, mirror, markets, marketsWasmHash: dep.marketsWasmHash, mirrorWasmHash: dep.mirrorWasmHash });
   say(`mirror oracle    ${mirror}`);
   say(`markets contract ${markets} ${dim("(same WASM as the shared deployment)")}`);
@@ -211,65 +200,6 @@ async function main() {
 
 // ---------- helpers ----------
 
-async function fund(kp) {
-  for (let i = 0; ; i++) {
-    const r = await fetch(`https://friendbot.stellar.org?addr=${kp.publicKey()}`).catch((e) => ({ ok: false, status: e.message }));
-    if (r.ok) return;
-    if (i >= 4) throw new Error(`Friendbot failed (${r.status}). Testnet may be down: try again later`);
-    await sleep(3000 * (i + 1));
-  }
-}
-
-/** Trustline signed by the user and a payment from the issuer, in one transaction. */
-async function onboard(kp, asset, issuer, amount) {
-  const source = await server.getAccount(kp.publicKey());
-  const b = new TransactionBuilder(source, { fee: "1000", networkPassphrase: TESTNET.passphrase })
-    .addOperation(Operation.changeTrust({ asset }));
-  if (amount) {
-    b.addOperation(Operation.payment({ source: issuer.publicKey(), destination: kp.publicKey(), asset, amount }));
-  }
-  const tx = b.setTimeout(60).build();
-  tx.sign(kp, ...(amount ? [issuer] : []));
-  await sendAndWait(server, tx, `onboard ${short(kp)}`);
-}
-
-/** The contract code must be on testnet. If it has expired, upload a local build. */
-async function ensureWasm(hash, name) {
-  const key = xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: Buffer.from(hash, "hex") }));
-  if ((await server.getLedgerEntries(key)).entries.length) return;
-  const file = new URL(`../target/wasm32v1-none/release/${name}.wasm`, import.meta.url);
-  if (!existsSync(file)) {
-    throw new Error(`the ${name} WASM (${hash.slice(0, 8)}…) is no longer on testnet. Build it with \`stellar contract build\` and run the demo again`);
-  }
-  const wasm = readFileSync(file);
-  if (createHash("sha256").update(wasm).digest("hex") !== hash) {
-    throw new Error(`your local ${name}.wasm differs from the deployed code hash ${hash.slice(0, 8)}…`);
-  }
-  await submit(TESTNET, await fundedUploader(), Operation.uploadContractWasm({ wasm }), "upload");
-  say(`uploaded ${name}.wasm from your build`);
-}
-
-let uploader;
-async function fundedUploader() {
-  if (!uploader) {
-    uploader = Keypair.random();
-    await fund(uploader);
-  }
-  return uploader;
-}
-
-async function deploy(kp, wasmHash, constructorArgs, name) {
-  const op = Operation.createCustomContract({
-    address: new Address(kp.publicKey()),
-    wasmHash: Buffer.from(wasmHash, "hex"),
-    salt: randomBytes(32),
-    constructorArgs,
-  });
-  const r = await submit(TESTNET, kp, op, `deploy ${name}`);
-  note(`deploy_${name}`, r.hash);
-  return r.value;
-}
-
 async function retry(fn, what) {
   for (let i = 0; ; i++) {
     try {
@@ -297,9 +227,6 @@ function say(s) {
 }
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
-}
-function short(kp) {
-  return kp.publicKey().slice(0, 6) + "…";
 }
 /** Oracle price (USD per unit, 14 decimals) as "units per USD". */
 function rate(usdPerUnit) {

@@ -7,7 +7,7 @@ const market: Market = {
   id: 1, currency: "BRL", strike: 1n, closeAt: 1000, settleAt: 4600, records: 6, minRecords: 3,
   outcome: "Pending", pool: 60n, bets: 2, opened: 0, stronger: 0n, weaker: 0n, settlePrice: 0n, settledAt: 0,
 };
-const bet: Bet = { marketId: 1, id: 0, user: "G", stake: 20n, sealed: new Uint8Array(), paid: false };
+const bet: Bet = { marketId: 1, id: 0, user: "G", stake: 20n, commitment: "", sealed: new Uint8Array(), paid: false };
 const step = (m: Partial<Market>, b: Partial<Bet>, now: number) => betState({ ...market, ...m }, { ...bet, ...b }, now, 0);
 
 test("before settlement: sealed, openable, waiting, settleable", () => {
