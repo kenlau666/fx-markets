@@ -1,28 +1,32 @@
+// When the keeper's markets open, close and settle.
 const HOUR = 3600;
 const DAY = 24 * HOUR;
-/** Betting closes this long before settlement. */
-const CLOSE_BEFORE = HOUR;
+/**
+ * The keeper's longer markets. Each settles at the next allowed time at least `ahead` away,
+ * and stops taking bets `closes` before that.
+ *
+ * Winners share the losing stakes by size alone, so betting late costs nothing and tells you
+ * more: near the end you can see which side the rate is on. A contract can't stop people
+ * from waiting, but closing hours ahead leaves the rate time to cross the line again.
+ */
+const KINDS = [
+  { every: 6 * HOUR, offset: 0, ahead: 8 * HOUR, closes: 6 * HOUR }, // 00, 06, 12 or 18 UTC
+  { every: DAY, offset: 12 * HOUR, ahead: DAY, closes: 12 * HOUR }, // noon, from tomorrow
+  { every: DAY, offset: 12 * HOUR, ahead: 3 * DAY, closes: DAY, fridays: true }, // noon on a Friday
+];
 
 /**
- * When the keeper's markets settle, and when betting on them closes. They settle at the
- * next 00, 06, 12 or 18 UTC at least two hours away, the next noon at least a day away, and
- * the next Friday noon at least three days away. Never while currency markets are shut, when prices stand still.
+ * When the keeper's longer markets settle, and when betting on them closes. Never settling
+ * while currency markets are shut, when prices stand still.
  * @param {number} now Unix seconds.
  * @returns {{ settleAt: number, closeAt: number }[]}
  */
 export function marketTimes(now) {
-  const next = (/** @type {number} */ from, /** @type {number} */ every, /** @type {number} */ offset, ok = isTradingTime) => {
-    let t = Math.ceil((from - offset) / every) * every + offset;
-    while (!ok(t)) t += every;
-    return t;
-  };
-  return [
-    next(now + 2 * HOUR, 6 * HOUR, 0),
-    next(now + DAY, DAY, 12 * HOUR),
-    next(now + 3 * DAY, DAY, 12 * HOUR, (t) => isTradingTime(t) && new Date(t * 1000).getUTCDay() === 5),
-  ]
-    .filter((t, i, all) => all.indexOf(t) === i)
-    .map((settleAt) => ({ settleAt, closeAt: settleAt - CLOSE_BEFORE }));
+  return KINDS.map(({ every, offset, ahead, closes, fridays }) => {
+    let settleAt = Math.ceil((now + ahead - offset) / every) * every + offset;
+    while (!isTradingTime(settleAt) || (fridays && new Date(settleAt * 1000).getUTCDay() !== 5)) settleAt += every;
+    return { settleAt, closeAt: settleAt - closes };
+  }).filter((m, i, all) => all.findIndex((o) => o.settleAt === m.settleAt) === i);
 }
 
 /** Roughly when currencies trade: not at weekends, on Christmas Day or on New Year's Day. */

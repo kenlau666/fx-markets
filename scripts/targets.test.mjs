@@ -6,9 +6,9 @@ const at = (iso) => Date.parse(iso) / 1000;
 const times = (iso) => marketTimes(at(iso)).map((t) => new Date(t.settleAt * 1000).toISOString().slice(0, 13));
 
 test("a market today, one tomorrow and one on a Friday", () => {
-  assert.deepEqual(times("2027-01-12T03:00:00Z"), ["2027-01-12T06", "2027-01-13T12", "2027-01-15T12"]);
-  assert.deepEqual(times("2027-01-12T04:00:00Z"), ["2027-01-12T06", "2027-01-13T12", "2027-01-15T12"]);
-  assert.deepEqual(times("2027-01-12T04:00:01Z"), ["2027-01-12T12", "2027-01-13T12", "2027-01-15T12"]);
+  assert.deepEqual(times("2027-01-12T03:00:00Z"), ["2027-01-12T12", "2027-01-13T12", "2027-01-15T12"]);
+  assert.deepEqual(times("2027-01-12T04:00:00Z"), ["2027-01-12T12", "2027-01-13T12", "2027-01-15T12"]);
+  assert.deepEqual(times("2027-01-12T04:00:01Z"), ["2027-01-12T18", "2027-01-13T12", "2027-01-15T12"]);
 });
 
 test("weekends, Christmas and New Year's Day are skipped", () => {
@@ -16,10 +16,14 @@ test("weekends, Christmas and New Year's Day are skipped", () => {
   assert.deepEqual(times("2027-01-15T17:00:00Z"), ["2027-01-18T00", "2027-01-18T12", "2027-01-22T12"]);
 });
 
-test("times are distinct, in the future and on an oracle period", () => {
+test("at any hour: distinct times on an oracle period, open for two hours or more, closing well ahead", () => {
   for (let t = at("2026-12-20T00:00:00Z"), i = 0; i < 24 * 30; i++, t += 3600) {
-    const all = marketTimes(t).map((m) => m.settleAt);
-    assert.equal(new Set(all).size, all.length);
-    assert.ok(all.every((s) => s >= t + 7200 && s % 300 === 0 && s < t + 30 * 86_400));
+    const all = marketTimes(t);
+    assert.equal(new Set(all.map((m) => m.settleAt)).size, all.length);
+    for (const { settleAt, closeAt } of all) {
+      assert.ok(settleAt % 300 === 0 && settleAt < t + 30 * 86_400);
+      assert.ok(closeAt >= t + 2 * 3600);
+      assert.ok(settleAt - closeAt >= 6 * 3600);
+    }
   }
 });
