@@ -1,20 +1,27 @@
+import { rateDecimals } from "@fx-markets/client";
+
 /** Token units (7 decimals) as "1,234.50". */
 export function tusd(units: bigint): string {
   return (Number(units) / 1e7).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-/** An FX rate with the digits people quote: 5.652, 58.73, 1,398.5. */
-export function rate(value: number): string {
+/** An FX rate with the digits people quote: 5.652, 58.73, 1,398.5. With more if it would look equal to `line`. */
+export function rate(value: number, line = value): string {
   return value.toLocaleString("en-US", {
-    minimumFractionDigits: value < 100 ? 2 : 0, maximumFractionDigits: decimals(value),
+    minimumFractionDigits: value < 100 ? 2 : 0, maximumFractionDigits: decimalsBeside(value, line),
   });
 }
 
-const decimals = (value: number) => Math.min(4, Math.max(1, 4 - Math.floor(Math.log10(value))));
+/** Enough decimals to tell a rate from the line, however close it came. */
+function decimalsBeside(value: number, line: number): number {
+  let n = rateDecimals(line);
+  while (value !== line && n < 8 && value.toFixed(n) === line.toFixed(n)) n++;
+  return n;
+}
 
-/** How far apart two rates are, with as many digits as the rates themselves. */
-export function gap(a: number, b: number): string {
-  return Math.abs(a - b).toLocaleString("en-US", { maximumFractionDigits: decimals(b) });
+/** How far a rate is from the line. */
+export function gap(value: number, line: number): string {
+  return Math.abs(value - line).toLocaleString("en-US", { maximumFractionDigits: decimalsBeside(value, line) });
 }
 
 /** "Fri 1 Jan", in UTC because settlement times are. */

@@ -5,8 +5,8 @@ import { type Activity, loadActivity } from "./activity";
 import { MAINNET_ORACLE, MARKETS, MIRROR, contractUrl, txUrl } from "./config";
 import { Logo, SecurityTint } from "./Envelope";
 import { explain } from "./errors";
-import { dayTime, dollars } from "./format";
-import { type World, loadWorld, withHistory } from "./market";
+import { dollars } from "./format";
+import { type World, isBusy, loadWorld, withHistory } from "./market";
 import { MarketView } from "./MarketView";
 import { MyBets } from "./MyBets";
 import { type History, loadHistory } from "./rates";
@@ -14,11 +14,9 @@ import { sawWin, unseenWin } from "./picks";
 import { WinDialog } from "./WinDialog";
 
 const REFRESH_MS = 60_000;
-/** Refresh faster while a market is about to close, or its picks are being recorded. */
+/** Refresh faster while a market closes, settles or pays out. */
 const BUSY_REFRESH_MS = 15_000;
-const BUSY_SECONDS = 180;
 const NOTICE_MS = 9_000;
-const STALE_SECONDS = 2 * 3600;
 
 interface Notice {
   text: string;
@@ -42,6 +40,7 @@ export interface ViewProps {
   now: number;
   act: Act;
   openAccount: () => void;
+  refresh: () => Promise<void>;
 }
 
 /** The current Unix time, ticking every second. */
@@ -99,12 +98,12 @@ export function App() {
     if (saved) balanceOf(saved.publicKey()).then((b) => b !== null && setAccount(saved), () => setAccount(saved));
   }, []);
 
-  const closing = [...(loaded?.markets.values() ?? [])].some((m) => Math.abs(m.closeAt - now) < BUSY_SECONDS);
+  const eventful = loaded !== null && isBusy(loaded, now);
   useEffect(() => { refresh(); }, [refresh]);
   useEffect(() => {
-    const timer = setInterval(refresh, closing ? BUSY_REFRESH_MS : REFRESH_MS);
+    const timer = setInterval(refresh, eventful ? BUSY_REFRESH_MS : REFRESH_MS);
     return () => clearInterval(timer);
-  }, [refresh, closing]);
+  }, [refresh, eventful]);
 
   // Good news doesn't need dismissing.
   useEffect(() => {
@@ -141,7 +140,7 @@ export function App() {
     setBusy(null);
   };
 
-  const shared = { account, balance, busy: busy !== null, act, openAccount, now, history, activity };
+  const shared = { account, balance, busy: busy !== null, act, openAccount, refresh, now, history, activity };
   const win = useMemo(() => world && unseenWin(world), [world, wins]);
   const onMine = route === "mine";
   const links = [
@@ -186,12 +185,6 @@ export function App() {
       <main>
         {loadError && (
           <p className="problem">{loadError} <button className="quiet" onClick={refresh}>Try again</button></p>
-        )}
-        {world && now - world.copiedAt > STALE_SECONDS && (
-          <p className="problem">
-            Markets settle on a testnet copy of Reflector's prices, last updated {dayTime(world.copiedAt)}. Settling may
-            run late, but every bet still settles on the price from its own settlement time.
-          </p>
         )}
         {!world && !loadError && <p className="loading">Loading markets from Stellar…</p>}
         {world && (onMine ? <MyBets world={world} {...shared} /> : <MarketView world={world} route={route} {...shared} />)}

@@ -4,13 +4,18 @@ import { type Bet, type Market, type Side, payoutOf } from "@fx-markets/client";
 import { FEE_BPS, MARKETS } from "./config";
 import type { World } from "./market";
 
-const key = (marketId: number, betId: number) => `fx-markets.pick.${MARKETS}.${marketId}.${betId}`;
+/**
+ * Picks are kept by the bet's hash. That is known before the bet is sent, so the pick is
+ * safe even if the page closes, or the network goes quiet, before the bet has a number.
+ */
+const key = (commitment: string) => `fx-markets.pick.${commitment}`;
+/** Bets made before 28 December were kept by number. */
+const oldKey = (b: Bet) => `fx-markets.pick.${MARKETS}.${b.marketId}.${b.id}`;
 
-export const rememberPick = (marketId: number, betId: number, side: Side) =>
-  localStorage.setItem(key(marketId, betId), side);
+export const rememberPick = (commitment: string, side: Side) => localStorage.setItem(key(commitment), side);
 
-export function rememberedPick(marketId: number, betId: number): Side | undefined {
-  const v = localStorage.getItem(key(marketId, betId));
+export function rememberedPick(b: Bet): Side | undefined {
+  const v = localStorage.getItem(key(b.commitment)) ?? localStorage.getItem(oldKey(b));
   return v === "Stronger" || v === "Weaker" ? v : undefined;
 }
 

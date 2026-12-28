@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { type Market, UNIT, toOraclePrice } from "@fx-markets/client";
+import { gap, rate } from "./format.ts";
+import { type World, crowdOf, isBusy, keeperOnTime, openMarkets, quickMarket, strangersMarkets } from "./world.ts";
+
+const NOW = 1_800_000_000;
+const market = (more: Partial<Market>): Market => ({
+  id: 1, currency: "BRL", strike: toOraclePrice(5.65), closeAt: NOW + 3600, settleAt: NOW + 7200, records: 6, minRecords: 6,
+  outcome: "Pending", pool: 0n, bets: 2, opened: 0, stronger: 0n, weaker: 0n, settlePrice: 0n, recordsUsed: 0, settledAt: 0,
+  ...more,
+});
+const quick = (closesIn: number, more: Partial<Market> = {}) =>
+  market({ id: 9, closeAt: NOW + closesIn, settleAt: NOW + closesIn + 120, records: 1, minRecords: 1, ...more });
+const world = (markets: Market[], house: number[], more: Partial<World> = {}): World => ({
+  spots: { BRL: { rate: 5.65, at: NOW } }, copiedAt: NOW - 300, loadedAt: NOW, mine: [],
+  markets: new Map(markets.map((m) => [m.id, m])), house: new Set(house), ...more,
+});
+const ids = (markets: Market[]) => markets.map((m) => m.id);
+
+test("a stranger's market never comes before ours, however soon it settles", () => {
+  const w = world([market({ id: 1 }), market({ id: 2, settleAt: NOW + 300 }), market({ id: 3, settleAt: NOW + 5000 })], [1, 3]);
+  assert.deepEqual(ids(openMarkets(w, NOW)), [3, 1]);
+  assert.deepEqual(ids(strangersMarkets(w, NOW)), [2]);
+  const absurd = world([market({ strike: toOraclePrice(9) }), market({ id: 2, bets: 0 })], []);
+  assert.deepEqual(ids(strangersMarkets(absurd, NOW)), []);
+});
+
+test("the quick market on offer is ours, open, and leaves time to bet", () => {
+  const on = (w: World) => quickMarket(w, NOW)?.id;
+  assert.equal(on(world([quick(300), quick(900, { id: 10 })], [9, 10])), 9);
+  assert.equal(on(world([quick(44), quick(644, { id: 10 })], [9, 10])), 10);
+  assert.equal(on(world([quick(300)], [])), undefined); // a stranger's
+  assert.equal(on(world([market({})], [1])), undefined);
+});
+
+test("no quick market is offered while the keeper is behind", () => {
+  const late = quick(-1200, { id: 8 }); // due to settle 480 seconds ago
+  assert.equal(keeperOnTime(world([], [])), true);
+  assert.equal(keeperOnTime(world([], [], { copiedAt: NOW - 901 })), false);
+  assert.equal(keeperOnTime(world([late], [8])), false);
+  assert.equal(keeperOnTime(world([late], [])), true); // not the keeper's to answer for
+  assert.equal(quickMarket(world([late, quick(300)], [8, 9]), NOW), undefined);
+});
+
+test("the app refreshes faster when something is about to happen", () => {
+  assert.equal(isBusy(world([market({})], [1]), NOW), false);
+  assert.equal(isBusy(world([quick(60)], [9]), NOW), true);
+  assert.equal(isBusy(world([quick(-60)], [9]), NOW), true);
+  assert.equal(isBusy(world([quick(-730)], [9]), NOW), true); // due to settle
+  assert.equal(isBusy(world([quick(60)], []), NOW), false);
+});
+
+test("the crowd leaves out the house, and waits for every pick", () => {
+  const bet = (user: string, dollars: number, side?: "Weaker" | "Stronger") => ({ user, stake: BigInt(dollars) * UNIT, side });
+  const house = [bet("H", 25, "Weaker"), bet("H", 25, "Stronger")];
+  assert.equal(crowdOf(house, "H"), null);
+  assert.equal(crowdOf([...house, bet("A", 10, "Weaker")], "H"), null); // one bettor is no crowd
+  assert.equal(crowdOf([...house, bet("A", 10), bet("B", 3, "Weaker")], "H"), null);
+  assert.deepEqual(
+    crowdOf([...house, bet("A", 10, "Weaker"), bet("A", 5, "Weaker"), bet("B", 3, "Stronger")], "H"),
+    { people: 2, above: 15n * UNIT, below: 3n * UNIT },
+  );
+});
+
+test("a price that ended beside the line doesn't read as a tie", () => {
+  assert.equal(rate(19.8901, 19.89), "19.8901");
+  assert.equal(rate(19.89, 19.89), "19.89");
+  assert.equal(rate(19.95, 19.89), "19.95");
+  assert.equal(gap(19.8901, 19.89), "0.0001");
+});

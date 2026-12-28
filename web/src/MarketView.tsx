@@ -1,10 +1,12 @@
-import { type Market, SEAL_MARGIN, SETTLE_DELAY, toRate } from "@fx-markets/client";
+import { type Market, SEAL_MARGIN, SETTLE_DELAY, isQuick, toRate } from "@fx-markets/client";
+import { useRef } from "react";
 import { ActivityFeed } from "./ActivityFeed";
 import type { ViewProps } from "./App";
 import { CURRENCIES, FEE_BPS, SYMBOLS } from "./config";
 import { Envelope } from "./Envelope";
-import { ago, day, dayTime, gap, rate, shortTime } from "./format";
-import { closedMarkets, openMarkets, wordFor } from "./market";
+import { ago, clock, countdown, day, dayTime, gap, rate, shortTime } from "./format";
+import { LateNotice } from "./LateNotice";
+import { closedMarkets, openMarkets, quickMarket, strangersMarkets, wordFor } from "./market";
 import { Pool } from "./Pool";
 import { PriceChart } from "./PriceChart";
 import type { Point } from "./rates";
@@ -13,15 +15,24 @@ import { useBets } from "./use-bets";
 
 const PAST_SHOWN = 4;
 
-/** `route` is a currency code or "market-<id>". Anything else shows the first open market. */
+/** `route` is a currency code or "market-<id>". Anything else shows the quick market, or the next to settle. */
 export function MarketView({ route, ...props }: ViewProps & { route: string }) {
   const { world, account, busy, now, history, openAccount } = props;
   const linked = world.markets.get(Number(/^market-(\d+)$/.exec(route)?.[1] ?? -1));
+  const quick = quickMarket(world, now);
   const open = openMarkets(world, now);
-  const currency = linked?.currency ?? (route in CURRENCIES ? route : (open[0]?.currency ?? Object.keys(CURRENCIES)[0]));
+  // Whatever this address first showed stays on screen, so a market you are watching doesn't
+  // give way to the next one just as its seals open.
+  const kept = useRef<{ route: string; id: number } | null>(null);
+  const stay = kept.current?.route === route ? world.markets.get(kept.current.id) : undefined;
+  const first = route in CURRENCIES ? undefined : (quick ?? open[0]);
+  const currency = (linked ?? stay ?? first)?.currency ?? (route in CURRENCIES ? route : Object.keys(CURRENCIES)[0]);
   const here = (m: Market) => m.currency === currency;
-  const past = closedMarkets(world, now).filter(here);
-  const market = linked ?? open.find(here) ?? past[0];
+  const closed = closedMarkets(world, now).filter(here);
+  const market = linked ?? stay ?? first ?? open.find(here) ?? closed.find((m) => !isQuick(m)) ?? closed[0];
+  if (market) kept.current = { route, id: market.id };
+  const past = closed.filter((m) => market && isQuick(m) === isQuick(market));
+  const others = [...open, ...(quick ? [quick] : []), ...strangersMarkets(world, now)].filter(here);
 
   return (
     <>
@@ -39,6 +50,8 @@ export function MarketView({ route, ...props }: ViewProps & { route: string }) {
         </section>
       )}
 
+      <QuickStrip market={quick} shown={market} now={now} />
+
       <nav className="currencies" aria-label="Currencies">
         {Object.keys(CURRENCIES).map((c) => (
           <a key={c} href={`#${c}`} aria-current={c === currency ? "true" : undefined}>
@@ -50,7 +63,7 @@ export function MarketView({ route, ...props }: ViewProps & { route: string }) {
       </nav>
 
       {market
-        ? <MarketPage key={currency} {...props} {...{ market, past }} open={open.filter(here)} points={history && (history[currency] ?? [])} />
+        ? <MarketPage key={currency} {...props} {...{ market, past }} open={others} points={history && (history[currency] ?? [])} />
         : <p className="empty">No {CURRENCIES[currency]} markets right now. New ones open every few hours while currencies trade.</p>}
     </>
   );
@@ -75,10 +88,11 @@ function MarketPage({ market: m, open, past, points, ...props }: Omit<ViewProps,
           <Coin currency={m.currency} />
           <div>
             <Title>USD/{m.currency} above or below {rate(strike)}?</Title>
-            <p>{CURRENCIES[m.currency]}, {dayTime(m.settleAt)}</p>
+            <p>{CURRENCIES[m.currency]}, {dayTime(m.settleAt)}{isQuick(m) && ", quick market"}</p>
           </div>
           <Countdown market={m} now={now} />
         </header>
+        <LateNotice world={world} now={now} />
 
         <dl className="prices">
           <div><dt>The line</dt><dd>{rate(strike)}</dd></div>
@@ -86,7 +100,7 @@ function MarketPage({ market: m, open, past, points, ...props }: Omit<ViewProps,
             <div className={shown >= strike ? "Weaker" : "Stronger"}>
               <dt>{settled ? "It ended at" : `Reflector, ${ago(now - spot.at)}`}</dt>
               <dd>
-                <Rolling text={rate(shown)} />
+                <Rolling text={rate(shown, settled ? strike : undefined)} />
                 <small><Arrow side={shown >= strike ? "Weaker" : "Stronger"} /> {gap(shown, strike)} {wordFor(shown >= strike ? "Weaker" : "Stronger")}</small>
               </dd>
             </div>
@@ -107,7 +121,8 @@ function MarketPage({ market: m, open, past, points, ...props }: Omit<ViewProps,
           ))}
           {open.map((o) => (
             <a key={o.id} className="open" href={`#market-${o.id}`} aria-current={o.id === m.id ? "true" : undefined}>
-              <i className="dot-live" /> {o.settleAt - now < 86_400 ? shortTime(o.settleAt) : day(o.settleAt)}
+              <i className="dot-live" /> {isQuick(o) ? `Quick, ${clock(o.settleAt)}` : o.settleAt - now < 86_400 ? shortTime(o.settleAt) : day(o.settleAt)}
+              {!isQuick(o) && !world.house.has(o.id) && " (not ours)"}
             </a>
           ))}
         </nav>
@@ -118,7 +133,7 @@ function MarketPage({ market: m, open, past, points, ...props }: Omit<ViewProps,
           <h2>What stays secret, and what doesn't</h2>
           <div>
             <p><strong>Hidden until betting closes:</strong> which way you bet, and how the pool splits. Your device locks your pick with a key that doesn't exist yet. An independent network called drand publishes it half a minute after betting closes.</p>
-            <p><strong>Public from the start:</strong> your account, your stake, and when you bet.</p>
+            <p><strong>Public from the start:</strong> your account, your stake, and when you bet. So bet early: if the rate is far from the line when you bet, your side is easy to guess.</p>
             <p><strong>If you win:</strong> your stake comes back, plus a share of the losing stakes as big as your share of the winning side. We keep {FEE_BPS / 100}% of the winnings, never of your stake. Payouts arrive by themselves.</p>
             <p><strong>If you lose:</strong> your stake goes to the winners. If nobody picked the right side, or it ends exactly on the line, everyone gets their stake back.</p>
           </div>
@@ -130,6 +145,24 @@ function MarketPage({ market: m, open, past, points, ...props }: Omit<ViewProps,
         <ActivityFeed {...{ activity, now, me }} markets={world.markets} />
       </aside>
     </div>
+  );
+}
+
+/** The way in for someone with a quarter of an hour. Only offered while the keeper is on time. */
+function QuickStrip({ market: m, shown, now }: { market?: Market; shown?: Market; now: number }) {
+  if (!m) return null;
+  const paid = m.settleAt + SETTLE_DELAY + 60;
+  return (
+    <a className="quick" href={`#market-${m.id}`} aria-current={m.id === shown?.id ? "true" : undefined}>
+      <Coin currency={m.currency} />
+      <span>
+        <strong>Quick market: USD/{m.currency} above or below {rate(toRate(m.strike))}</strong>
+        <small>
+          Bet in the next {countdown(m.closeAt - now)}, watch the seals open, and see who won in about {Math.ceil((paid - now) / 60)} minutes.
+        </small>
+      </span>
+      {m.id !== shown?.id && <span className="button primary">Try it</span>}
+    </a>
   );
 }
 

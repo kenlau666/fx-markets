@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { FEE_BPS, KEEPER, accountUrl } from "./config";
 import { Envelope } from "./Envelope";
 import { clock, countdown, dayTime, dollars } from "./format";
-import { wordFor } from "./market";
+import { crowdOf, wordFor } from "./market";
 import { rememberedPick } from "./picks";
 import type { ShownBet } from "./use-bets";
 
@@ -33,6 +33,8 @@ export function Pool({ market: m, bets, me, now }: { market: Market; bets: Shown
       </div>
 
       <Split key={plays} {...{ market: m, bets, closed, now }} />
+
+      {closed && <Crowd bets={bets} />}
 
       <ul className="envelopes">
         {shown.map((b, i) => (
@@ -89,6 +91,18 @@ function Split({ market: m, bets, closed, now }: { market: Market; bets: ShownBe
   );
 }
 
+/** What people thought, without the house's bets, which are the same on both sides. */
+function Crowd({ bets }: { bets: ShownBet[] }) {
+  const crowd = crowdOf(bets, KEEPER);
+  if (!crowd) return null;
+  return (
+    <p className="hint">
+      Without the house's money: {crowd.people} accounts put {dollars(crowd.above)} on
+      above and {dollars(crowd.below)} on below, and none of them could see the others' picks.
+    </p>
+  );
+}
+
 function Result({ market: m, bet, now }: { market: Market; bet: ShownBet; now: number }) {
   if (!claimsOpen(m, now)) return null;
   const amount = payoutOf(m, bet, FEE_BPS);
@@ -98,7 +112,7 @@ function Result({ market: m, bet, now }: { market: Market; bet: ShownBet; now: n
 
 /** One bet, exactly as anyone can read it from the contract's storage. */
 function OnChain({ bet, mine }: { bet: ShownBet; mine: boolean }) {
-  const remembered = mine && !bet.side && rememberedPick(bet.marketId, bet.id);
+  const remembered = mine && !bet.side && rememberedPick(bet);
   const body = new TextDecoder().decode(bet.sealed).split("\n").slice(1, -2).join("");
   return (
     <div className="onchain">

@@ -1,15 +1,21 @@
-import { type Market, SEAL_MARGIN, SETTLE_DELAY, type Side, TESTNET, UNIT, invoke, openBet, placeBet, toRate, u64 } from "@fx-markets/client";
-import { useState } from "react";
+import {
+  type Market, SEAL_MARGIN, SETTLE_DELAY, type Side, TESTNET, UNIT, VOID_AFTER, invoke, isQuick, openBet, placeBet, toRate, u64,
+} from "@fx-markets/client";
+import { useEffect, useState } from "react";
 import type { ViewProps } from "./App";
-import { FEE_BPS, MARKETS } from "./config";
+import { canSettle } from "./bet-state";
+import { FEE_BPS, MARKETS, MIN_STAKE } from "./config";
+import { explain } from "./errors";
 import { clock, dayTime, dollars, rate } from "./format";
 import { wordFor } from "./market";
 import { rememberPick, rememberedPick } from "./picks";
-import { SealDialog, type Sealing } from "./SealDialog";
+import { SealDialog } from "./SealDialog";
+import { type Sealing, mayHaveLanded, sealingState, stakeProblem } from "./sealing";
 import type { ShownBet } from "./use-bets";
 
 const STAKES = [5, 10, 25, 50];
 const SIDES: Side[] = ["Weaker", "Stronger"]; // above, below
+const RECHECK_MS = 5_000;
 
 type Props = Omit<ViewProps, "history" | "activity"> & { market: Market; bets: ShownBet[] };
 
@@ -18,31 +24,44 @@ export function Ticket(props: Props) {
 }
 
 /** On a phone this is docked to the bottom, and unfolds once a side is picked. */
-function BetTicket({ market: m, world, account, balance, busy, act, openAccount }: Props) {
+function BetTicket({ market: m, world, account, balance, busy, act, openAccount, refresh }: Props) {
   const [side, setSide] = useState<Side | null>(null);
   const [stake, setStake] = useState("10");
   const [sealing, setSealing] = useState<Sealing | null>(null);
   const strike = rate(toRate(m.strike));
   const amount = BigInt(Math.round((Number(stake) || 0) * 100)) * (UNIT / 100n);
   const mine = world.mine.filter((b) => b.marketId === m.id);
-  const problem =
-    !side ? "Pick a side"
-    : amount <= 0n ? "Enter a stake"
-    : balance !== null && amount > balance ? "More than you have"
-    : null;
+  const problem = side ? stakeProblem(amount, MIN_STAKE, balance) : "Pick a side";
+  const state = sealing && sealingState(sealing, world.mine);
+
+  // The network may have taken the bet without telling us. The chain will.
+  useEffect(() => {
+    if (state !== "unsure") return;
+    const timer = setInterval(refresh, RECHECK_MS);
+    return () => clearInterval(timer);
+  }, [state, refresh]);
 
   const bet = async () => {
     if (!account || !side) return;
     const pick = side;
+    const update = (more: Partial<Sealing>) => setSealing((s) => s && { ...s, ...more });
     setSealing({ market: m, side: pick, stake: amount });
     const error = await act("Sealing your pick and placing the bet", null, async () => {
-      const r = await placeBet(MARKETS, account, m, pick, amount);
-      rememberPick(m.id, Number(r.value), pick);
-      setSealing((s) => s && { ...s, placed: { betId: Number(r.value), hash: r.hash } });
-      return r;
+      try {
+        const { hash } = await placeBet(MARKETS, account, m, pick, amount, {
+          onSealed: (commitment) => {
+            rememberPick(commitment, pick); // before it is sent, so that it can't be lost
+            update({ commitment });
+          },
+        });
+        update({ hash });
+        return { hash };
+      } catch (e) {
+        update({ error: { text: explain(e), unsure: mayHaveLanded(e) } });
+        throw e;
+      }
     });
-    if (error) setSealing((s) => s && { ...s, error });
-    else setSide(null);
+    if (!error) setSide(null);
   };
 
   return (
@@ -63,7 +82,7 @@ function BetTicket({ market: m, world, account, balance, busy, act, openAccount 
           <label>
             <span aria-hidden="true">$</span>
             <input
-              type="number" inputMode="decimal" min="1" step="1" value={stake} aria-label="Other amount"
+              type="number" inputMode="decimal" min={Number(MIN_STAKE / UNIT)} step="1" value={stake} aria-label="Other amount"
               onChange={(e) => setStake(e.target.value)}
             />
           </label>
@@ -77,13 +96,16 @@ function BetTicket({ market: m, world, account, balance, busy, act, openAccount 
         )}
         <p className="hint">
           Win, and you get your stake back plus a share of the losing stakes. How big a share, nobody knows until the
-          seals open.
+          seals open.{" "}
+          {isQuick(m)
+            ? `Betting closes two minutes before the price, and payouts follow about ${SETTLE_DELAY / 60 + 1} minutes after it.`
+            : `Betting closes ${Math.round((m.settleAt - m.closeAt) / 3600)} hours before the price, so that waiting until the last minute helps less.`}
         </p>
       </div>
       {mine.length > 0 && (
         <ul className="mine-here">
           {mine.map((b) => {
-            const pick = rememberedPick(m.id, b.id);
+            const pick = rememberedPick(b);
             return (
               <li key={b.id}>
                 {pick && <Arrow side={pick} />} You sealed {pick ? <strong>{wordFor(pick)}</strong> : "a pick"} for {dollars(b.stake)}
@@ -92,17 +114,19 @@ function BetTicket({ market: m, world, account, balance, busy, act, openAccount 
           })}
         </ul>
       )}
-      {sealing && <SealDialog sealing={sealing} onClose={() => setSealing(null)} />}
+      {sealing && <SealDialog sealing={sealing} mine={world.mine} onClose={() => setSealing(null)} />}
     </section>
   );
 }
 
 /** What happens after betting closes, in order, with a button for whatever is due. Anyone can press them. */
-function ClosedTicket({ market: m, bets, account, busy, now, act }: Props) {
+function ClosedTicket({ market: m, world, bets, account, busy, now, act }: Props) {
   const unopened = bets.filter((b) => !b.pick);
   const picksOut = now >= m.closeAt + SEAL_MARGIN;
   const due = now >= m.settleAt + SETTLE_DELAY;
   const settled = m.outcome !== "Pending";
+  const settleable = canSettle(m, world.copiedAt, now);
+  const refundAt = m.settleAt + VOID_AFTER;
 
   const record = () =>
     act("Recording the open picks on Stellar", "The picks are recorded on Stellar.", async () => {
@@ -127,28 +151,31 @@ function ClosedTicket({ market: m, bets, account, busy, now, act }: Props) {
           )}
         </li>
         <li className={settled ? "done" : due ? "now" : ""}>
-          {settled ? settledOn(m) : `Settles after ${dayTime(m.settleAt + SETTLE_DELAY)}`}
-          {account && due && !settled && <button disabled={busy} onClick={settle}>Settle it now</button>}
+          {settled ? settledOn(m)
+            : !due ? `Settles after ${dayTime(m.settleAt + SETTLE_DELAY)}`
+              : settleable ? "Ready to settle"
+                : `Waiting for the price. Only our relayer can copy it to testnet, and it is running late. If it isn't here by ${dayTime(refundAt)}, everyone gets their stake back`}
+          {account && settleable && <button disabled={busy} onClick={settle}>Settle it now</button>}
         </li>
         <li className={settled ? "done" : ""}>
           {m.outcome === "Void" ? "Everyone gets their stake back"
             : `Winners ${settled ? "get" : "will get"} their stake back plus the losing stakes, less ${FEE_BPS / 100}% of the winnings`}
         </li>
       </ol>
-      <p className="hint">Our keeper does each step. If it is late, anyone can.</p>
+      {!settled && <p className="hint">Our keeper does each step. Anyone else can too, once the price is on testnet.</p>}
     </section>
   );
 }
 
 function settledOn(m: Market) {
   if (m.settlePrice === 0n) return "Called off: no price arrived in time";
-  return m.records === 1 ? "Settled on Reflector's price at settlement time" : `Settled on the average of ${m.records} Reflector prices`;
+  return m.records === 1 ? "Settled on Reflector's price at settlement time" : `Settled on the average of ${m.recordsUsed} Reflector prices`;
 }
 
 export function Outcome({ market: m }: { market: Market }) {
   if (m.outcome === "Pending") return null;
   if (m.settlePrice === 0n) return <>No price came, so stakes go back</>;
-  const price = rate(toRate(m.settlePrice));
+  const price = rate(toRate(m.settlePrice), toRate(m.strike));
   if (m.outcome === "Void") return <>A tie at {price}, so stakes go back</>;
   return <><Arrow side={m.outcome} /> It ended {wordFor(m.outcome)}, at {price}</>;
 }

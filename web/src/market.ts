@@ -1,27 +1,19 @@
 // Everything the app shows, loaded from the chain in a few requests.
 import {
-  TESTNET, type Bet, type Market, type Side, assetScVal, loadMarketBets, loadMarkets, loadUserBets, read, toRate,
+  type Market, RECENT_MARKETS, TESTNET, assetScVal, loadBets, loadMarketBets, loadMarkets, loadUserBets, read, toRate,
 } from "@fx-markets/client";
-import { CURRENCIES, MARKETS, MIRROR } from "./config";
+import { CURRENCIES, KEEPER, MARKETS, MIRROR } from "./config";
 import type { History } from "./rates";
+import type { Spot, World } from "./world";
 
-const RECENT_MARKETS = 200;
+export * from "./world";
 
-export interface Spot {
-  rate: number;
-  at: number;
-}
-export interface World {
-  /** The latest rate known for each currency. */
-  spots: Record<string, Spot>;
-  /** When prices were last copied to testnet, where markets settle. */
-  copiedAt: number;
-  /** Open and recent markets on the app's currencies, by ID. */
-  markets: Map<number, Market>;
-  /** This account's bets, newest first. */
-  mine: Bet[];
-  loadedAt: number;
-}
+/** Markets that can't change any more, so they are loaded once. */
+const final = new Map<number, Market>();
+/** Markets the keeper is known to have bet on. */
+const house = new Set<number>();
+/** The keeper bets as soon as it opens a market, so it is among the first. */
+const FIRST_BETS = 6;
 
 export async function loadWorld(me: string | null): Promise<World> {
   const [count, spots, mine] = await Promise.all([
@@ -32,14 +24,31 @@ export async function loadWorld(me: string | null): Promise<World> {
   const first = Math.max(0, count - RECENT_MARKETS);
   const ids = new Set(Array.from({ length: count - first }, (_, i) => first + i));
   for (const b of mine) ids.add(b.marketId); // old bets may be in older markets
-  const markets = await loadMarkets(MARKETS, [...ids]);
+  const loadedAt = Math.floor(Date.now() / 1000);
+
+  const changing = await loadMarkets(MARKETS, [...ids].filter((id) => !final.has(id)));
+  for (const m of changing) {
+    const over = m.bets === 0 ? loadedAt > m.closeAt + 60 : m.outcome !== "Pending" && m.opened === m.bets;
+    if (over) final.set(m.id, m);
+  }
+  const markets = [...final.values(), ...changing.filter((m) => !final.has(m.id))].filter((m) => m.currency in CURRENCIES);
+  await findHouseMoney(markets.filter((m) => m.outcome === "Pending" && m.bets > 0));
+
   return {
     spots,
     copiedAt: Math.max(0, ...Object.values(spots).map((s) => s.at)),
-    markets: new Map(markets.filter((m) => m.currency in CURRENCIES).map((m) => [m.id, m])),
+    markets: new Map(markets.map((m) => [m.id, m])),
+    house: new Set(markets.filter((m) => m.outcome === "Pending" && house.has(m.id)).map((m) => m.id)),
     mine: mine.reverse(),
-    loadedAt: Math.floor(Date.now() / 1000),
+    loadedAt,
   };
+}
+
+async function findHouseMoney(pending: Market[]) {
+  const refs = pending
+    .filter((m) => !house.has(m.id))
+    .flatMap((m) => Array.from({ length: Math.min(m.bets, FIRST_BETS) }, (_, id) => ({ marketId: m.id, id })));
+  for (const b of await loadBets(MARKETS, refs)) if (b.user === KEEPER) house.add(b.marketId);
 }
 
 /** Prefer mainnet's own price where it is newer than the copy on testnet. */
@@ -63,23 +72,3 @@ async function loadSpots(): Promise<Record<string, Spot>> {
   );
   return Object.fromEntries(spots.flat());
 }
-
-/** Markets still taking bets. Anyone can create one, so skip strikes nowhere near today's rate. */
-export function openMarkets(w: World, now: number): Market[] {
-  return [...w.markets.values()]
-    .filter((m) => {
-      const spot = w.spots[m.currency];
-      return m.outcome === "Pending" && now < m.closeAt && spot && Math.abs(toRate(m.strike) / spot.rate - 1) < 0.1;
-    })
-    .sort((a, b) => a.settleAt - b.settleAt || b.bets - a.bets);
-}
-
-/** Markets where betting has closed and somebody bet, latest first. */
-export function closedMarkets(w: World, now: number): Market[] {
-  return [...w.markets.values()]
-    .filter((m) => m.bets > 0 && now >= m.closeAt)
-    .sort((a, b) => b.settleAt - a.settleAt);
-}
-
-/** People think in units per dollar: a stronger currency means USD/BRL ends *below* the strike. */
-export const wordFor = (side: Side) => (side === "Stronger" ? "below" : "above");

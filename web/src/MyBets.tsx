@@ -1,4 +1,4 @@
-import { type Bet, type Market, SETTLE_DELAY, TESTNET, invoke, openBet, toRate, u32, u64 } from "@fx-markets/client";
+import { type Bet, type Market, SETTLE_DELAY, TESTNET, VOID_AFTER, invoke, openBet, toRate, u32, u64 } from "@fx-markets/client";
 import type { ReactNode } from "react";
 import type { ViewProps } from "./App";
 import { type BetState, betState } from "./bet-state";
@@ -6,13 +6,14 @@ import { CURRENCIES, FEE_BPS, MARKETS } from "./config";
 import { Envelope } from "./Envelope";
 import { countdown, dayTime, dollars, rate } from "./format";
 import { wordFor } from "./market";
+import { LateNotice } from "./LateNotice";
 import { Arrow } from "./Ticket";
 import { rememberedPick } from "./picks";
 
 export function MyBets({ world, account, busy, now, act, openAccount }: ViewProps) {
   const rows = world.mine.flatMap((bet) => {
     const market = world.markets.get(bet.marketId);
-    return market ? [{ bet, market, state: betState(market, bet, now, FEE_BPS) }] : [];
+    return market ? [{ bet, market, state: betState(market, bet, now, FEE_BPS, world.copiedAt) }] : [];
   });
   const sealed = rows.filter((r) => r.state.step === "sealed");
   const playing = rows.filter((r) => r.market.outcome === "Pending").reduce((n, r) => n + r.bet.stake, 0n);
@@ -40,11 +41,12 @@ export function MyBets({ world, account, busy, now, act, openAccount }: ViewProp
           <div><dt>Won so far</dt><dd>{dollars(won)}</dd></div>
         </dl>
       </header>
+      <LateNotice world={world} now={now} />
       <ul className="slips">
         {rows.map((r) => <Slip key={`${r.market.id}.${r.bet.id}`} {...r} {...{ account, busy, now, act }} />)}
       </ul>
       <p className="hint">
-        Seals open, markets settle and winners are paid without you. If that is running late, you can do any of it yourself here.
+        Seals open, markets settle and winners are paid without you. If that is running late, you can do it yourself here, as soon as the price is on testnet.
       </p>
     </>
   );
@@ -53,7 +55,7 @@ export function MyBets({ world, account, busy, now, act, openAccount }: ViewProp
 function Slip({ bet, market: m, state, account, busy, now, act }: { bet: Bet; market: Market; state: BetState } & Pick<ViewProps, "busy" | "now" | "act"> & {
   account: NonNullable<ViewProps["account"]>;
 }) {
-  const pick = bet.pick ?? rememberedPick(m.id, bet.id);
+  const pick = bet.pick ?? rememberedPick(bet);
   const button = (label: string, onClick: () => void) => (
     <button className="primary" disabled={busy} onClick={onClick}>{label}</button>
   );
@@ -62,7 +64,7 @@ function Slip({ bet, market: m, state, account, busy, now, act }: { bet: Bet; ma
   const claim = (amount: bigint) =>
     act("Collecting your money", `Collected ${dollars(amount)}.`, () =>
       invoke(TESTNET, MARKETS, account, "claim", u64(m.id), u32(bet.id)));
-  const ended = m.settlePrice > 0n ? `It ended at ${rate(toRate(m.settlePrice))}.` : "";
+  const ended = m.settlePrice > 0n ? `It ended at ${rate(toRate(m.settlePrice), toRate(m.strike))}.` : "";
 
   let status: ReactNode;
   switch (state.step) {
@@ -74,6 +76,9 @@ function Slip({ bet, market: m, state, account, busy, now, act }: { bet: Bet; ma
       break;
     case "waiting":
       status = <><strong>Open</strong><p>Settles in {countdown(m.settleAt + SETTLE_DELAY - now)}</p></>;
+      break;
+    case "priceless":
+      status = <><strong>Waiting for the price</strong><p>It is late reaching testnet. Without it by {dayTime(m.settleAt + VOID_AFTER)}, you get your stake back.</p></>;
       break;
     case "settleable":
       status = <><strong>Ready to settle</strong><p>The price is due.</p>{button("Settle now", settle)}</>;

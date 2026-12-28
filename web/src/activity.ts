@@ -14,7 +14,7 @@ export interface Activity {
   hash: string;
 }
 
-const LEDGERS = 9_000; // about 12 hours; the RPC scans at most 10,000 at once
+const LEDGERS = 4_300; // about six hours: some 300 events with a quick market every ten minutes
 const PAGE = 200;
 const MAX_PAGES = 5;
 const KINDS = ["bet_placed", "opened", "settled", "paid"];
