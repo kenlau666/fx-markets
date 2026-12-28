@@ -10,9 +10,10 @@ contracts/mirror-oracle   Reflector-compatible oracle on testnet, written by the
 contracts/faucet          pays 1,000 TUSD per account per day from its own balance; no admin
 client/                   ESM + JSDoc types, shared by scripts/ and web/: sealing, RPC, contract types
 web/                      the app (React, Vite, TypeScript); reads chain storage directly, no backend
-scripts/                  Node 22 scripts: demo, rush, keep, relay, verify. lib.mjs relays prices, keeper.mjs and
+scripts/                  Node 22 scripts: demo, rush, keep, relay, verify, replay. lib.mjs relays prices, keeper.mjs and
                           targets.mjs decide for keep.mjs, testbed.mjs deploys throwaway contracts for demo and rush
 package.json              npm workspaces, and shortcuts: `npm run app`, `demo`, `verify`, `test`
+scripts/data/             a week of mainnet prices, for replay.mjs, which gives the README's late-betting figures; never edit
 deployments/testnet.json  every deployed contract ID; read IDs from here, don't hard-code new ones
 deployments/*-<time>.json tx hashes from end-to-end runs (evidence, never edit by hand)
 ```

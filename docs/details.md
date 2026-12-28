@@ -36,7 +36,8 @@ The app works an account's record out from the chain, in your browser. Nobody ha
 - It covers the account's latest 500 bets, and says so if there are more.
 - Only markets our keeper opened count. Anyone can open a market with a line that is nearly decided, and win it against a second account of their own. The page says how many bets it leaves out.
 - Quick markets are scored apart, on a line of their own. In our replay of a week of mainnet prices, always betting on the side the rate was on as betting closed won 549 of 669 quick rounds (82%), and 294 of 332 (89%) when rates within 0.01% of the line were skipped. That is dozens of wins a day with no view on the currency.
-- The longer markets reward waiting too: the same replay won 66 of 80 (83%), and 51 of 54 when rates within 0.05% of the line were skipped. That is a small sample, and markets on one currency overlap. But there are at most about 20 a day, against more than 100 quick ones, and betting closes hours before the price.
+- The longer markets reward waiting too: the same replay won 82 of 100 (82%), and 63 of 68 (93%) when rates within 0.05% of the line were skipped. That is a small sample, and markets on one currency overlap. But there are about 25 a day, against more than 100 quick ones, and betting closes hours before the price.
+- To repeat the replay, run `npm ci && node scripts/replay.mjs`. It applies the keeper's own rules to [the prices we saved](../scripts/data/reflector-fx-2026-12-28.csv), and needs no network.
 - Several bets on one market are one result, so splitting a stake doesn't add wins.
 - Refunds are neither wins nor losses. A win counts whether or not it has been collected. A seal that never opens is a loss.
 - Nothing counts until payouts can start. A pick that is still sealed shows only what the chain shows: the market and the stake.

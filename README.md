@@ -99,7 +99,7 @@ Two things can still give your side away:
 
 Winners share the losing stakes by size alone, so waiting costs nothing and tells you more. Our contract can't reward an early bet, so the keeper closes betting well before the price: 6 hours for the next slot (00:00, 06:00, 12:00 or 18:00 UTC), 12 for the next day, 24 for Friday, and 2 minutes for a quick market.
 
-This helps, but doesn't solve it. We replayed our rules on mainnet prices from 21 to 28 December 2026, always taking the side the rate was on as betting closed. That was right about 8 times in 10, on longer markets (66 of 80) and quick ones (549 of 669) alike. Skipping the close calls made it about 9 in 10. Quick markets come round every ten minutes, so there it adds up fastest.
+This helps, but doesn't solve it. We replayed our rules on mainnet prices from 21 to 28 December 2026, always taking the side the rate was on as betting closed. That was right about 8 times in 10, on longer markets (82 of 100) and quick ones (549 of 669) alike. Skipping the close calls made it about 9 in 10 (`node scripts/replay.mjs`). Quick markets come round every ten minutes, so there it adds up fastest.
 
 ## Live on testnet
 
