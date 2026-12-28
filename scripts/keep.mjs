@@ -5,14 +5,14 @@
 //
 // Each pass:
 // 1. Copies new mainnet Reflector prices to the mirror (relayer key).
-// 2. Opens every sealed pick in markets where betting has closed.
-// 3. Settles every market that is due.
+// 2. Settles every market that is due.
+// 3. Opens every sealed pick in markets where betting has closed.
 // 4. Pays every bet that is owed money, so winners don't have to come back.
 // 5. Opens new markets on five currencies and puts the same house stake on both sides,
 //    so there is always something to win. In a loop it also keeps a quick market open,
 //    where a visitor can see a bet through to the payout; one pass alone couldn't.
 //
-// Steps 2 and 4 are open to anyone, and so is 3 once the price is mirrored; this just makes
+// Steps 3 and 4 are open to anyone, and so is 2 once the price is mirrored; this just makes
 // sure someone does them. The keeper has no special rights in the contract, and can't read
 // a pick before betting closes either. What to do when is decided in keeper.mjs. Every step
 // is safe to repeat, so whatever one pass fails to do, the next one does.
@@ -23,7 +23,7 @@ import {
   marketParams, openBet, placeBet, rateDecimals, read, relayOnce, toRate, u32, u64,
 } from "./lib.mjs";
 import {
-  betsToPay, existing, existingQuick, isLive, nextPassIn, periodsToSettle, pickQuick, picksDue, quickTerms, settleDue,
+  betsToPay, existing, existingQuick, houseSides, isLive, nextPassIn, periodsToSettle, pickQuick, picksDue, quickTerms, settleDue,
   usualTerms,
 } from "./keeper.mjs";
 import { marketTimes, quickTimes } from "./targets.mjs";
@@ -38,6 +38,7 @@ const RESERVE = 5000n * UNIT; // kept for the longer markets
 const HISTORY = 19; // periods; about an hour and a half
 const STALE = 30 * 60;
 const PASS_BUDGET = 7 * 60; // seconds; what is left then waits for the next pass
+const PICKS_BUDGET = 3 * 60; // so that a crowded market leaves time for the rest
 
 const relayer = Keypair.fromSecret(need("RELAYER_SECRET"));
 const keeper = Keypair.fromSecret(need("KEEPER_SECRET"));
@@ -50,7 +51,7 @@ const done = new Set();
 let markets = [];
 /** The latest quick market this run created, in case betting on it failed halfway. */
 let quick;
-/** Are there more markets to open? Then the next pass comes at once. */
+/** Is there more to do already? Then the next pass comes at once. */
 let unfinished = false;
 let failures = 0;
 let passStarted = 0;
@@ -90,8 +91,8 @@ async function pass() {
   await refresh();
   await attempt("relay", () => relayOnce({ keypair: relayer, periods: periodsToSettle(markets, now()) }));
   const mirrorAt = Number(await read(TESTNET, TESTNET.mirror, "last_timestamp"));
-  await openPicks();
   await settle(mirrorAt);
+  await openPicks();
   await refresh();
   await payOut();
   const fresh = now() - mirrorAt < STALE;
@@ -126,6 +127,7 @@ async function openPicks() {
   for (const m of due) {
     for (const bet of bets.get(m.id) ?? []) {
       if (bet.pick) continue;
+      if (until && now() - passStarted > PICKS_BUDGET) return void (unfinished = true);
       await attempt(`open bet ${bet.id} of #${m.id}`, async () => {
         const { side } = await openBet(MARKETS, keeper, bet);
         console.log(`opened bet ${bet.id} of #${m.id} ${m.currency}: ${side}`);
@@ -164,18 +166,19 @@ async function stock() {
   const bets = await betsOf(pending);
   const houseBets = (m) => (bets.get(m.id) ?? []).filter((b) => b.user === keeper.publicKey()).length;
   await attempt("quick market", () => stockQuick(pending, houseBets));
+  let opened = false;
   for (const currency of CURRENCIES) {
     // One currency's new markets take a minute, and quick markets can't wait for all five.
-    if (unfinished) return;
+    if (opened && until) return void (unfinished = true);
     await attempt(`new ${currency} markets`, async () => {
       const spot = await read(TESTNET, TESTNET.mirror, "lastprice", assetScVal(currency));
       if (!spot || now() - Number(spot.timestamp) > STALE) return;
       for (const times of marketTimes(now())) {
         const terms = usualTerms(currency, toRate(spot.price), times);
-        const found = existing(pending, terms, houseBets);
-        if (!found && until) unfinished = true;
+        const found = existing(pending, terms, houseBets, now());
         const market = found ?? await create(terms);
         await addHouseBets(market, houseBets(market), HOUSE_STAKE);
+        if (!found) opened = true;
       }
     });
   }
@@ -209,9 +212,9 @@ async function create(terms) {
 
 /** One on each side, in an order that only the keeper's key can tell. */
 async function addHouseBets(market, placed, stake) {
-  const first = hash(Buffer.concat([keeper.rawSecretKey(), Buffer.from(`house bet ${market.id}`)]))[0] & 1;
-  for (let n = placed; n < 2 && now() < market.closeAt; n++) {
-    await placeBet(MARKETS, keeper, market, (first + n) % 2 === 0 ? "Stronger" : "Weaker", stake);
+  const odd = hash(Buffer.concat([keeper.rawSecretKey(), Buffer.from(`house bet ${market.id}`)]))[0] & 1;
+  for (const side of houseSides(placed, !odd)) {
+    if (now() < market.closeAt) await placeBet(MARKETS, keeper, market, side, stake);
   }
 }
 

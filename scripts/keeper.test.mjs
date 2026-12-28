@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { OPEN_WINDOW, SETTLE_DELAY, UNIT, VOID_AFTER, isQuick, toOraclePrice, toRate } from "@fx-markets/client";
 import {
-  betsToPay, existing, existingQuick, isLive, nextPassIn, periodsToSettle, pickQuick, picksDue, quickTerms, settleDue,
+  betsToPay, existing, existingQuick, houseSides, isLive, nextPassIn, periodsToSettle, pickQuick, picksDue, quickTerms, settleDue,
   usualTerms,
 } from "./keeper.mjs";
+import { missingPrices } from "./lib.mjs";
 
 const S = 1_800_000_000; // a settlement time, on an oracle period
 /** @returns {any} */
@@ -68,11 +69,12 @@ test("the keeper finds its own market again, whatever terms it was opened with",
   const terms = usualTerms("BRL", 5.7, { closeAt: S - 7200, settleAt: S });
   const house = (/** @type {number[]} */ ...ids) => (/** @type {any} */ m) => (ids.includes(m.id) ? 2 : 0);
   const old = market({ minRecords: 3 }); // other strike, closing time and minimum
-  assert.equal(existing([old], terms, house(1)), old);
-  assert.equal(existing([old], terms, house()), undefined); // a stranger's
-  assert.equal(existing([market({ records: 1 })], terms, house(1)), undefined); // another kind of market
-  assert.equal(existing([market({ settleAt: S + 21_600 })], terms, house(1)), undefined);
-  assert.equal(existing([market({ currency: "MXN" })], terms, house(1)), undefined);
+  assert.equal(existing([old], terms, house(1), S - 7201), old);
+  assert.equal(existing([old], terms, house(), S - 7201), undefined); // a stranger's
+  assert.equal(existing([market({ records: 1 })], terms, house(1), S - 7201), undefined); // another kind of market
+  assert.equal(existing([market({ settleAt: S + 21_600 })], terms, house(1), S - 7201), undefined);
+  assert.equal(existing([old], terms, house(1), old.closeAt), undefined); // too late to bet on it
+  assert.equal(existing([market({ currency: "MXN" })], terms, house(1), S - 7201), undefined);
 });
 
 test("new markets need every price in the window", () => {
@@ -86,9 +88,9 @@ test("a market with the usual terms is adopted if its strike is sane, but the ke
   const fair = market({ ...terms, id: 5 });
   const unfair = market({ ...terms, id: 6, strike: toOraclePrice(5.9) });
   const none = () => 0;
-  assert.equal(existing([unfair, fair], terms, none), fair);
-  assert.equal(existing([unfair], terms, none), undefined);
-  assert.equal(existing([fair, unfair], terms, (m) => (m.id === 6 ? 1 : 0)), unfair);
+  assert.equal(existing([unfair, fair], terms, none, S - 3601), fair);
+  assert.equal(existing([unfair], terms, none, S - 3601), undefined);
+  assert.equal(existing([fair, unfair], terms, (m) => (m.id === 6 ? 1 : 0), S - 3601), unfair);
 });
 
 test("the next pass is a minute away, or sooner when something falls due", () => {
@@ -131,4 +133,22 @@ test("the keeper only takes up a quick market of its own", () => {
   assert.equal(existingQuick([m], S, () => 1), m);
   assert.equal(existingQuick([m], S, () => 0), undefined);
   assert.equal(existingQuick([m], S + 600, () => 1), undefined);
+});
+
+test("the keeper bets once on each side, however often it is interrupted", () => {
+  for (const strongerFirst of [true, false]) {
+    const both = houseSides(0, strongerFirst);
+    assert.deepEqual([...both].sort(), ["Stronger", "Weaker"]);
+    assert.deepEqual(houseSides(1, strongerFirst), [both[1]]);
+    assert.deepEqual(houseSides(2, strongerFirst), []);
+    assert.deepEqual(houseSides(3, strongerFirst), []);
+  }
+});
+
+test("prices that are missing from a period are asked for by name", () => {
+  const found = new Map([[S, new Map([["BRL", 1n]])], [S - 300, new Map([["BRL", 1n], ["MXN", 1n]])]]);
+  assert.deepEqual(missingPrices(found, [S - 600], S - 900, ["BRL", "MXN"]), [
+    { ts: S, code: "MXN" }, { ts: S - 600, code: "BRL" }, { ts: S - 600, code: "MXN" },
+  ]);
+  assert.deepEqual(missingPrices(new Map(), [S - 600], S - 600, ["BRL"]), []); // too late to add it
 });

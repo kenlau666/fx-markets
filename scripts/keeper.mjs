@@ -58,14 +58,16 @@ export const betsToPay = (m, bets, feeBps, now) =>
 /**
  * The market the keeper already runs for a currency and settlement time, if there is one.
  * Anyone can create markets, so one without a house bet must have the usual terms and a
- * sane strike.
+ * sane strike. One that has closed doesn't count: a noon market closes at midnight, and
+ * there should be another to bet on that morning.
  * @param {Market[]} markets
  * @param {Terms} terms What the keeper would open now.
  * @param {(m: Market) => number} houseBets
+ * @param {number} now
  */
-export function existing(markets, terms, houseBets) {
+export function existing(markets, terms, houseBets, now) {
   const same = markets.filter(
-    (m) => m.currency === terms.currency && m.settleAt === terms.settleAt && m.records === terms.records,
+    (m) => m.currency === terms.currency && m.settleAt === terms.settleAt && m.records === terms.records && now < m.closeAt,
   );
   return same.find((m) => houseBets(m) > 0) ?? same.find(
     (m) =>
@@ -78,6 +80,14 @@ export function existing(markets, terms, houseBets) {
 export const usualTerms = (currency, rate, { closeAt, settleAt }) => ({
   currency, closeAt, settleAt, records: RECORDS, minRecords: MIN_RECORDS, strike: toOraclePrice(roundRate(rate)),
 });
+
+/**
+ * The sides the keeper still has to back on a market: one bet on each, in the given order.
+ * @param {number} placed How many it has already placed there. @param {boolean} strongerFirst
+ * @returns {("Stronger" | "Weaker")[]}
+ */
+export const houseSides = (placed, strongerFirst) =>
+  (strongerFirst ? /** @type {const} */ (["Stronger", "Weaker"]) : /** @type {const} */ (["Weaker", "Stronger"])).slice(placed);
 
 const QUICK_MOVE = 2; // periods, about as long as a quick market's bets are open
 const MIN_SAMPLES = 10;

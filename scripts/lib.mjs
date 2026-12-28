@@ -23,6 +23,15 @@ export async function mainnetPrices(code, records) {
 }
 
 /**
+ * What the usual read left out: currencies missing from a period, and whole periods that
+ * are still needed and can still be added.
+ */
+export function missingPrices(byTs, periods, last, codes) {
+  const wanted = new Set([...byTs.keys(), ...periods.filter((ts) => ts > last)]);
+  return [...wanted].flatMap((ts) => codes.filter((c) => !byTs.get(ts)?.has(c)).map((code) => ({ ts, code })));
+}
+
+/**
  * One relay pass: copy every mainnet Reflector period newer than the mirror's
  * last_timestamp (and not older than `since`) into a testnet mirror, oldest first,
  * keeping mainnet's timestamps. Only the mirror's admin can write.
@@ -56,14 +65,14 @@ export async function relayOnce({
 
   // Ask for what is still missing by name: older periods, and currencies that were read just
   // before a new period came out. What mainnet doesn't have now, it never will.
-  for (const ts of periods) if (ts > last && !byTs.has(ts)) byTs.set(ts, new Map());
-  const gaps = [...byTs].flatMap(([ts, prices]) => allCodes.filter((c) => !prices.has(c)).map((code) => ({ ts, code })));
-  for (const { ts, code } of gaps) {
+  for (const { ts, code } of missingPrices(byTs, periods, last, allCodes)) {
     const p = await read(MAINNET, MAINNET.oracle, "price", assetScVal(code), u64(ts));
-    if (p && Number(p.timestamp) === ts) byTs.get(ts).set(code, BigInt(p.price));
+    if (!p || Number(p.timestamp) !== ts) continue;
+    if (!byTs.has(ts)) byTs.set(ts, new Map());
+    byTs.get(ts).set(code, BigInt(p.price));
   }
 
-  const pending = [...byTs.keys()].filter((ts) => byTs.get(ts).size).sort((a, b) => a - b);
+  const pending = [...byTs.keys()].sort((a, b) => a - b);
   for (const ts of pending) {
     const prices = byTs.get(ts);
     const assets = [...prices.keys()];
