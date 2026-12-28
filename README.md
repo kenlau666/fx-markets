@@ -35,11 +35,11 @@ For the contracts you need Rust and the stellar CLI 30+: `cargo test` and `stell
 
 **People who bet on public prediction markets and have a view worth copying.** On those markets, the better your record, the more people watch your account and follow you in. Here they can see that you bet and how much, but not which way, until it is too late to follow.
 
-You can still show that you are good. **Every account has a public track record**, with a link to share: markets won, profit, and each result, read from the chain. Your next pick stays sealed on it like everywhere else. It can't prove everything: one person can have many accounts and share only the best one, and the page says so.
+You can still show how you have done. **Every account has a public track record**, with a link to share: markets won, profit, and each result, read from the chain. Your next pick stays sealed on it like everywhere else. It is evidence, not proof of skill: one person can share the best of many accounts, and betting late makes winning easier. Quick markets are scored apart, because a bot could win dozens of them a day that way. The page says all this.
 
-![A track record: 1 of 2 markets won, a loss of $20.10, and a third pick that is still sealed](docs/record.jpg)
+![A track record: one longer market still sealed, and two quick markets, one won and one lost, scored apart](docs/record.jpg)
 
-*One of our own test accounts, on a test copy of the contracts. Its third pick is still sealed.*
+*One of our own test accounts, on a test copy of the contracts. Its longer bet is still sealed.*
 
 It also suits a group that wants to know what each member really thinks. Everyone commits before anyone sees anyone else's answer.
 
@@ -87,7 +87,7 @@ If the price ends exactly on the line, nobody picked the winning side, or a pric
 Two things can still give your side away:
 
 - **The rate, if you bet late.** When the rate is far from the line and closing is near, your side is easy to guess.
-- **Your other bets.** When the seals of one market open, everyone sees which way you leaned there, while your bets on later ones are still sealed.
+- **Your other bets.** When the seals of one market open, everyone sees which way you leaned there, while your bets on later ones are still sealed. With two bets on one currency, the first to open hints at the other.
 
 **What you have to trust.** The key to a seal is a signature that [drand](https://drand.love), a network of independent organisations, publishes at a set time ([tlock](https://github.com/drand/tlock-js)). Until then it doesn't exist, unless a threshold of drand's operators collude to make it early. They could then read picks, but not change one or move any money.
 
@@ -99,7 +99,7 @@ Two things can still give your side away:
 
 Winners share the losing stakes by size alone, so waiting costs nothing and tells you more. Our contract can't reward an early bet, so the keeper closes betting well before the price: 6 hours for the next slot (00:00, 06:00, 12:00 or 18:00 UTC), 12 for the next day, 24 for Friday, and 2 minutes for a quick market.
 
-This helps, but doesn't solve it. If rates move at random, someone who bets at closing time on whichever side the rate is on would be right roughly 8 times in 10, by our estimate. It was about 9 in 10 when betting closed an hour before. The quick market favours latecomers more.
+This helps, but doesn't solve it. We replayed our rules on mainnet prices from 21 to 28 December 2026, always taking the side the rate was on as betting closed. That was right about 8 times in 10, on longer markets (66 of 80) and quick ones (549 of 669) alike. Skipping the close calls made it about 9 in 10. Quick markets come round every ten minutes, so there it adds up fastest.
 
 ## Live on testnet
 
