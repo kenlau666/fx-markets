@@ -23,7 +23,7 @@ import {
   marketParams, openBet, placeBet, rateDecimals, read, relayOnce, toRate, u32, u64,
 } from "./lib.mjs";
 import {
-  betsToPay, existing, existingQuick, houseSides, isLive, nextPassIn, periodsToSettle, pickQuick, picksDue, quickTerms, settleDue,
+  betsToPay, existing, existingQuick, houseSides, isLive, nextPassIn, ownMarkets, periodsToSettle, pickQuick, picksDue, quickTerms, settleDue,
   usualTerms,
 } from "./keeper.mjs";
 import { marketTimes, quickTimes } from "./targets.mjs";
@@ -44,13 +44,13 @@ const relayer = Keypair.fromSecret(need("RELAYER_SECRET"));
 const keeper = Keypair.fromSecret(need("KEEPER_SECRET"));
 const now = () => Math.floor(Date.now() / 1000);
 /** When the last pass may start. */
-const until = process.argv.includes("--loop") ? now() + 60 * Number(process.env.KEEP_MINUTES ?? 60) : 0;
+const until = process.argv.includes("--loop") ? now() + 60 * minutes(process.env.KEEP_MINUTES ?? "60") : 0;
 
 /** Markets there is nothing left to do on. */
 const done = new Set();
 let markets = [];
-/** The latest quick market this run created, in case betting on it failed halfway. */
-let quick;
+/** Markets this run created, in case betting on them failed. */
+const created = [];
 /** Is there more to do already? Then the next pass comes at once. */
 let unfinished = false;
 let failures = 0;
@@ -165,7 +165,8 @@ async function stock() {
   const pending = markets.filter((m) => m.outcome === "Pending");
   const bets = await betsOf(pending);
   const houseBets = (m) => (bets.get(m.id) ?? []).filter((b) => b.user === keeper.publicKey()).length;
-  await attempt("quick market", () => stockQuick(pending, houseBets));
+  const own = ownMarkets(pending, created, houseBets);
+  await attempt("quick market", () => stockQuick(own, houseBets));
   let opened = false;
   for (const currency of CURRENCIES) {
     // One currency's new markets take a minute, and quick markets can't wait for all five.
@@ -175,7 +176,7 @@ async function stock() {
       if (!spot || now() - Number(spot.timestamp) > STALE) return;
       for (const times of marketTimes(now())) {
         const terms = usualTerms(currency, toRate(spot.price), times);
-        const found = existing(pending, terms, houseBets, now());
+        const found = existing(own, terms, now());
         const market = found ?? await create(terms);
         await addHouseBets(market, houseBets(market), HOUSE_STAKE);
         if (!found) opened = true;
@@ -184,11 +185,10 @@ async function stock() {
   }
 }
 
-async function stockQuick(pending, houseBets) {
+async function stockQuick(own, houseBets) {
   const times = quickTimes(now(), until);
   if (!times) return;
-  let market = existingQuick(pending, times.settleAt, houseBets);
-  if (!market && quick?.settleAt === times.settleAt) market = quick;
+  let market = existingQuick(own, times.settleAt);
   if (!market) {
     const balance = await read(TESTNET, TOKEN.contract, "balance", address(keeper.publicKey()));
     if (balance < RESERVE) throw new Error("not enough house money");
@@ -198,7 +198,7 @@ async function stockQuick(pending, houseBets) {
     }));
     const pick = pickQuick(Object.fromEntries(history), now());
     if (!pick) return console.log("no quick market: prices are standing still");
-    market = quick = await create(quickTerms(pick, times));
+    market = await create(quickTerms(pick, times));
   }
   await addHouseBets(market, houseBets(market), QUICK_STAKE);
 }
@@ -207,7 +207,9 @@ async function create(terms) {
   const { value } = await invoke(TESTNET, MARKETS, keeper, "create_market", marketParams(terms));
   const rate = toRate(terms.strike);
   console.log(`new ${isQuick(terms) ? "quick " : ""}market #${value}: USD/${terms.currency} ${rate.toFixed(rateDecimals(rate))} at ${fmtTime(terms.settleAt)}`);
-  return { ...terms, id: Number(value) };
+  const market = { ...terms, id: Number(value) };
+  created.push(market);
+  return market;
 }
 
 /** One on each side, in an order that only the keeper's key can tell. */
@@ -235,6 +237,14 @@ async function attempt(what, fn) {
 
 function reason(e) {
   return String(e?.message ?? JSON.stringify(e)).split("\n")[0];
+}
+
+/** Without this check, a typo would mean a loop that never ends. */
+function minutes(text) {
+  const n = Number(text);
+  if (n > 0 && Number.isFinite(n)) return n;
+  console.error("KEEP_MINUTES must be a number above 0");
+  process.exit(1);
 }
 
 function need(name) {

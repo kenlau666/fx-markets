@@ -51,6 +51,7 @@ The app is published by `.github/workflows/pages.yml` when something it is built
 - `fx-keeper`: an ordinary bettor holding TUSD. It has no special rights in any contract.
 - `fx-relayer` and `fx-keeper` are also GitHub Actions secrets, for `keep.yml`. `fxdev` is not, and must not be.
 - **Run only one keeper per deployment.** The hosted job is it for the shared one: two would open duplicate markets and trip over each other's sequence numbers. To try a change, use a deployment of your own.
+- The keeper backs only markets it has bet on or created itself (`ownMarkets`). Anyone can create one with a strike that is nearly decided.
 - What the keeper decides is in `scripts/keeper.mjs`, and when its markets open, close and settle in `scripts/targets.mjs`. Neither makes network calls, and both have tests. `keep.mjs` only carries it out.
 - Keys live in the `stellar` CLI keystore (`stellar keys show <name>`). Never write a secret into a file in this repo.
 

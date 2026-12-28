@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { OPEN_WINDOW, SETTLE_DELAY, UNIT, VOID_AFTER, isQuick, toOraclePrice, toRate } from "@fx-markets/client";
 import {
-  betsToPay, existing, existingQuick, houseSides, isLive, nextPassIn, periodsToSettle, pickQuick, picksDue, quickTerms, settleDue,
+  betsToPay, existing, existingQuick, houseSides, isLive, nextPassIn, ownMarkets, periodsToSettle, pickQuick, picksDue, quickTerms, settleDue,
   usualTerms,
 } from "./keeper.mjs";
 import { missingPrices } from "./lib.mjs";
@@ -65,16 +65,17 @@ test("only bets that are owed money and haven't had it are paid", () => {
   assert.deepEqual(betsToPay({ ...m, opened: 1 }, bets, 200, S), []); // the split isn't final
 });
 
+/** Counts house bets, given the ids of the markets that have them. @param {number[]} ids */
+const house = (...ids) => (/** @type {any} */ m) => (ids.includes(m.id) ? 2 : 0);
+
 test("the keeper finds its own market again, whatever terms it was opened with", () => {
   const terms = usualTerms("BRL", 5.7, { closeAt: S - 7200, settleAt: S });
-  const house = (/** @type {number[]} */ ...ids) => (/** @type {any} */ m) => (ids.includes(m.id) ? 2 : 0);
   const old = market({ minRecords: 3 }); // other strike, closing time and minimum
-  assert.equal(existing([old], terms, house(1), S - 7201), old);
-  assert.equal(existing([old], terms, house(), S - 7201), undefined); // a stranger's
-  assert.equal(existing([market({ records: 1 })], terms, house(1), S - 7201), undefined); // another kind of market
-  assert.equal(existing([market({ settleAt: S + 21_600 })], terms, house(1), S - 7201), undefined);
-  assert.equal(existing([old], terms, house(1), old.closeAt), undefined); // too late to bet on it
-  assert.equal(existing([market({ currency: "MXN" })], terms, house(1), S - 7201), undefined);
+  assert.equal(existing([old], terms, S - 7201), old);
+  assert.equal(existing([market({ records: 1 })], terms, S - 7201), undefined); // another kind of market
+  assert.equal(existing([market({ settleAt: S + 21_600 })], terms, S - 7201), undefined);
+  assert.equal(existing([old], terms, old.closeAt), undefined); // too late to bet on it
+  assert.equal(existing([market({ currency: "MXN" })], terms, S - 7201), undefined);
 });
 
 test("new markets need every price in the window", () => {
@@ -83,14 +84,29 @@ test("new markets need every price in the window", () => {
   assert.equal(terms.minRecords, 6);
 });
 
-test("a market with the usual terms is adopted if its strike is sane, but the keeper's own comes first", () => {
+test("the keeper never backs a stranger's market, even one with the usual terms", () => {
   const terms = usualTerms("BRL", 5.65, { closeAt: S - 3600, settleAt: S });
-  const fair = market({ ...terms, id: 5 });
-  const unfair = market({ ...terms, id: 6, strike: toOraclePrice(5.9) });
-  const none = () => 0;
-  assert.equal(existing([unfair, fair], terms, none, S - 3601), fair);
-  assert.equal(existing([unfair], terms, none, S - 3601), undefined);
-  assert.equal(existing([fair, unfair], terms, (m) => (m.id === 6 ? 1 : 0), S - 3601), unfair);
+  const same = market({ ...terms, id: 5 });
+  const skewed = market({ ...terms, id: 6, strike: toOraclePrice(5.67) }); // 0.35% away: nearly decided
+  assert.deepEqual(ownMarkets([same, skewed], [], house()), []);
+  const mine = market({ ...terms, id: 7 });
+  assert.deepEqual(ownMarkets([same, skewed, mine], [], house(7)), [mine]);
+  assert.equal(existing(ownMarkets([same, skewed, mine], [], house(7)), terms, S - 3601), mine);
+});
+
+test("a market this run created is found again if betting on it failed, so there is no second one", () => {
+  const times = { closeAt: S - 3600, settleAt: S };
+  const terms = usualTerms("BRL", 5.65, times);
+  const created = { ...terms, id: 8 };
+  const onChain = market({ ...terms, id: 8, bets: 0 });
+  // The rate has moved since, so the keeper would now choose another strike.
+  const later = usualTerms("BRL", 5.72, times);
+  const stranger = market({ ...later, id: 9 });
+  assert.equal(existing(ownMarkets([stranger, onChain], [created], house()), later, S - 3601), created);
+  // Once it has a house bet, what the chain says comes first, and it is listed once.
+  assert.deepEqual(ownMarkets([stranger, onChain], [created], house(8)), [onChain]);
+  // A run that starts afresh doesn't know an empty one is the keeper's.
+  assert.deepEqual(ownMarkets([onChain], [], house()), []);
 });
 
 test("the next pass is a minute away, or sooner when something falls due", () => {
@@ -139,9 +155,11 @@ test("the keeper only takes up a quick market of its own", () => {
   const m = market({ ...terms, id: 9 });
   assert.equal(isQuick(m), true);
   assert.equal(isQuick(market()), false);
-  assert.equal(existingQuick([m], S, () => 1), m);
-  assert.equal(existingQuick([m], S, () => 0), undefined);
-  assert.equal(existingQuick([m], S + 600, () => 1), undefined);
+  assert.equal(existingQuick(ownMarkets([m], [], house(9)), S), m);
+  assert.equal(existingQuick(ownMarkets([m], [], house()), S), undefined);
+  const created = { ...terms, id: 9 };
+  assert.equal(existingQuick(ownMarkets([m], [created], house()), S), created);
+  assert.equal(existingQuick([market(), m], S + 600), undefined);
 });
 
 test("the keeper bets once on each side, however often it is interrupted", () => {

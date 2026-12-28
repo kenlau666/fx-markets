@@ -56,25 +56,32 @@ export const betsToPay = (m, bets, feeBps, now) =>
   claimsOpen(m, now) ? bets.filter((b) => !b.paid && payoutOf(m, b, feeBps) > 0n) : [];
 
 /**
- * The market the keeper already runs for a currency and settlement time, if there is one.
- * Anyone can create markets, so one without a house bet must have the usual terms and a
- * sane strike. One that has closed doesn't count: a noon market closes at midnight, and
- * there should be another to bet on that morning.
- * @param {Market[]} markets
+ * The markets the keeper may put house money on: those it has bet on before, and those it
+ * created in this run, in case betting on them failed. Anyone can create a market, with a
+ * strike that is as good as decided, and the contract doesn't say who did. So one that a run
+ * created just before it was cut off stays empty, and the next run opens another.
+ * @template {{ id: number }} M
+ * @param {Market[]} markets @param {M[]} created @param {(m: Market) => number} houseBets
+ * @returns {(Market | M)[]}
+ */
+export function ownMarkets(markets, created, houseBets) {
+  const backed = markets.filter((m) => houseBets(m) > 0);
+  return [...backed, ...created.filter((c) => !backed.some((m) => m.id === c.id))];
+}
+
+/**
+ * The market the keeper already runs for a currency and settlement time, if there is one,
+ * whatever its strike. One that has closed doesn't count: a noon market closes at midnight,
+ * and there should be another to bet on that morning.
+ * @template {Terms} M
+ * @param {M[]} own From `ownMarkets`.
  * @param {Terms} terms What the keeper would open now.
- * @param {(m: Market) => number} houseBets
  * @param {number} now
  */
-export function existing(markets, terms, houseBets, now) {
-  const same = markets.filter(
+export const existing = (own, terms, now) =>
+  own.find(
     (m) => m.currency === terms.currency && m.settleAt === terms.settleAt && m.records === terms.records && now < m.closeAt,
   );
-  return same.find((m) => houseBets(m) > 0) ?? same.find(
-    (m) =>
-      m.closeAt === terms.closeAt && m.minRecords === terms.minRecords &&
-      Math.abs(toRate(m.strike) / toRate(terms.strike) - 1) < 0.005,
-  );
-}
 
 /** @param {string} currency @param {number} rate @param {{ closeAt: number, settleAt: number }} times @returns {Terms} */
 export const usualTerms = (currency, rate, { closeAt, settleAt }) => ({
@@ -133,12 +140,11 @@ export function pickQuick(history, now) {
 export const quickTerms = (pick, times) => ({ ...pick, ...times, records: 1, minRecords: 1 });
 
 /**
- * The quick market already open for a settlement time. Only the keeper's own: a stranger
- * could set a strike that is as good as decided.
- * @param {Market[]} markets @param {number} settleAt @param {(m: Market) => number} houseBets
+ * The keeper's quick market for a settlement time, if it has opened one.
+ * @template {Terms} M
+ * @param {M[]} own From `ownMarkets`. @param {number} settleAt
  */
-export const existingQuick = (markets, settleAt, houseBets) =>
-  markets.find((m) => isQuick(m) && m.settleAt === settleAt && houseBets(m) > 0);
+export const existingQuick = (own, settleAt) => own.find((m) => isQuick(m) && m.settleAt === settleAt);
 
 /**
  * Seconds until the next pass: a minute, or less if something falls due sooner.
