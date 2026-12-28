@@ -1,0 +1,13 @@
+/* Archivo (its licence is next to this file), cut down to the characters, weights and widths used
+   here: 33 kB in place of 90, so that the first screen and the app behind it arrive sooner. Any
+   other character comes from the full font, which is imported before this and has the same name. */
+@font-face {
+  font-family: "Archivo Variable"; font-display: swap; font-weight: 100 900; font-stretch: 62% 125%;
+  src: url(./archivo-ui.woff2) format("woff2-variations");
+  unicode-range: U+20-7E, U+A0, U+A3, U+A7, U+B7, U+D7, U+2013, U+2014, U+2018, U+2019, U+201C, U+201D, U+2022, U+2026, U+20AC, U+2212;
+}
+@font-face {
+  font-family: "Archivo Variable"; font-display: swap; font-weight: 100 900; font-stretch: 62% 125%;
+  src: url(./archivo-currencies.woff2) format("woff2-variations");
+  unicode-range: U+20A6, U+20B1, U+20B9;
+}
