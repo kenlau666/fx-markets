@@ -9,6 +9,7 @@ import { dollars } from "./format";
 import { type World, isBusy, loadWorld, withHistory } from "./market";
 import { MarketView } from "./MarketView";
 import { MyBets } from "./MyBets";
+import { RecordView } from "./RecordView";
 import { type History, loadHistory } from "./rates";
 import { sawWin, unseenWin } from "./picks";
 import { WinDialog } from "./WinDialog";
@@ -42,6 +43,9 @@ export interface ViewProps {
   openAccount: () => void;
   refresh: () => Promise<void>;
 }
+
+/** `#mine`, `#record-<account>`, or a market (see MarketView). */
+const pageOf = (route: string) => (route === "mine" ? "mine" : route.startsWith("record-") ? "record" : "markets");
 
 /** The current Unix time, ticking every second. */
 function useNow() {
@@ -86,7 +90,7 @@ export function App() {
     const onHash = (e: HashChangeEvent) => {
       setRoute(location.hash.slice(1));
       setNotice(null);
-      if (e.oldURL.endsWith("#mine") || e.newURL.endsWith("#mine")) scrollTo(0, 0); // another page
+      if (pageOf(new URL(e.oldURL).hash.slice(1)) !== pageOf(location.hash.slice(1))) scrollTo(0, 0);
     };
     addEventListener("hashchange", onHash);
     return () => removeEventListener("hashchange", onHash);
@@ -142,10 +146,10 @@ export function App() {
 
   const shared = { account, balance, busy: busy !== null, act, openAccount, refresh, now, history, activity };
   const win = useMemo(() => world && unseenWin(world), [world, wins]);
-  const onMine = route === "mine";
+  const page = pageOf(route);
   const links = [
-    { href: "#", name: "Markets", current: !onMine },
-    { href: "#mine", name: "My bets", current: onMine },
+    { href: "#", name: "Markets", current: page === "markets" },
+    { href: "#mine", name: "My bets", current: page === "mine" },
   ];
 
   return (
@@ -186,8 +190,10 @@ export function App() {
         {loadError && (
           <p className="problem">{loadError} <button className="quiet" onClick={refresh}>Try again</button></p>
         )}
-        {!world && !loadError && <p className="loading">Loading markets from Stellar…</p>}
-        {world && (onMine ? <MyBets world={world} {...shared} /> : <MarketView world={world} route={route} {...shared} />)}
+        {page === "record" && <RecordView key={route} user={route.slice("record-".length)} me={me} now={now} />}
+        {page !== "record" && !world && !loadError && <p className="loading">Loading markets from Stellar…</p>}
+        {page === "mine" && world && <MyBets world={world} {...shared} />}
+        {page === "markets" && world && <MarketView world={world} route={route} {...shared} />}
       </main>
 
       <footer>

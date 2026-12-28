@@ -118,7 +118,7 @@ function OnChain({ bet, mine }: { bet: ShownBet; mine: boolean }) {
     <div className="onchain">
       <h3>What everyone can see</h3>
       <dl>
-        <div><dt>Account</dt><dd><a href={accountUrl(bet.user)}>{shorten(bet.user)}</a></dd></div>
+        <div><dt>Account</dt><dd><a href={accountUrl(bet.user)}>{shorten(bet.user)}</a>{bet.user !== KEEPER && <> · <a href={`#record-${bet.user}`}>Track record</a></>}</dd></div>
         <div><dt>Stake</dt><dd>{dollars(bet.stake)}</dd></div>
         <div><dt>Pick</dt><dd>{bet.side ? wordFor(bet.side) : <code>{body.slice(-132)}</code>}</dd></div>
       </dl>

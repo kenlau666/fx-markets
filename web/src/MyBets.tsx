@@ -41,6 +41,9 @@ export function MyBets({ world, account, busy, now, act, openAccount }: ViewProp
           <div><dt>Won so far</dt><dd>{dollars(won)}</dd></div>
         </dl>
       </header>
+      <p className="hint mine-record">
+        Every pick opens for all to see once betting closes. <a href={`#record-${account.publicKey()}`}>See your track record as others see it</a>, and share it if you like.
+      </p>
       <LateNotice world={world} now={now} />
       <ul className="slips">
         {rows.map((r) => <Slip key={`${r.market.id}.${r.bet.id}`} {...r} {...{ account, busy, now, act }} />)}

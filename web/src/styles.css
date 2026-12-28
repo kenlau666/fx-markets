@@ -295,6 +295,17 @@ aside { position: sticky; top: 20px; display: grid; gap: 28px; }
 .slip p { color: var(--soft); }
 .slip-status { display: grid; justify-items: end; gap: 4px; text-align: right; }
 .slip-status strong { font-size: 1.15rem; }
+.mine-head p, .record-share p { color: var(--soft); }
+.score dt, .score dd { white-space: nowrap; }
+.mine-record { margin-bottom: 16px; }
+.record-share { display: flex; align-items: center; justify-content: space-between; gap: 12px 32px; margin-bottom: 12px; }
+.record-share p { max-width: 62ch; }
+.record-share button { flex: none; }
+.record-share + .hint { max-width: 80ch; }
+.record-link { width: min(100%, 320px); padding: 0.4em 0.8em; border: 1px solid var(--line); border-radius: 10px; background: var(--night); }
+.record-share ~ .slips { margin-top: 20px; }
+.record-share ~ .rules { margin-top: 28px; }
+.record-more { margin-top: 24px; }
 .nothing { display: grid; justify-items: center; gap: 14px; padding: 56px 0; text-align: center; }
 .nothing .envelope { width: 220px; }
 .nothing h1 { font-size: 2.2rem; }
@@ -384,6 +395,8 @@ footer p { max-width: 90ch; }
   .envelopes { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .moment { padding: 20px 18px; }
   .moment > .envelope { width: 180px; }
+  .score dd { flex-wrap: wrap; column-gap: 8px; }
+  .record-share { flex-direction: column; align-items: start; }
   .slip { grid-template-columns: 72px minmax(0, 1fr); gap: 10px 16px; padding: 14px; }
   .slip-status { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding-top: 10px; border-top: 1px solid var(--line); text-align: left; }
 }

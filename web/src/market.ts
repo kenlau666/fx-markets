@@ -3,8 +3,9 @@ import {
   type Market, RECENT_MARKETS, SETTLE_DELAY, TESTNET, assetScVal, loadBets, loadMarketBets, loadMarkets, loadUserBets, read,
   toRate, u64,
 } from "@fx-markets/client";
-import { CURRENCIES, KEEPER, MARKETS, MIRROR } from "./config";
+import { CURRENCIES, FEE_BPS, KEEPER, MARKETS, MIRROR } from "./config";
 import type { History } from "./rates";
+import { type TrackRecord, trackRecord } from "./record";
 import type { Spot, World } from "./world";
 
 export * from "./world";
@@ -54,8 +55,8 @@ export async function loadWorld(me: string | null): Promise<World> {
 /** Only a trial run can tell: any one price in the window may be missing. */
 const wouldSettle = (m: Market) => read(TESTNET, MARKETS, "settle", u64(m.id)).then(() => true, () => false);
 
-async function findHouseMoney(pending: Market[]) {
-  const refs = pending
+async function findHouseMoney(some: Market[]) {
+  const refs = some
     .filter((m) => !house.has(m.id))
     .flatMap((m) => Array.from({ length: Math.min(m.bets, FIRST_BETS) }, (_, id) => ({ marketId: m.id, id })));
   for (const b of await loadBets(MARKETS, refs)) if (b.user === KEEPER) house.add(b.marketId);
@@ -69,6 +70,27 @@ export function withHistory(w: World, history: History): World {
     if (last && last.at > (spots[code]?.at ?? 0)) spots[code] = last;
   }
   return { ...w, spots };
+}
+
+/** How many of an account's latest bets its track record covers. */
+const RECORD_BETS = 500;
+
+export interface AccountRecord extends TrackRecord {
+  /** How many bets it covers, if there are older ones it leaves out. */
+  latest?: number;
+}
+
+/** Any account's track record. Loaded only when someone looks at it. */
+export async function loadRecord(user: string): Promise<AccountRecord> {
+  const bets = await loadUserBets(MARKETS, user, RECORD_BETS + 1);
+  const more = bets.length > RECORD_BETS;
+  const covered = more ? bets.slice(1) : bets; // they come oldest first
+  const ids = [...new Set(covered.map((b) => b.marketId))];
+  const markets = new Map(ids.flatMap((id) => (final.has(id) ? [[id, final.get(id)!]] : [])));
+  for (const m of await loadMarkets(MARKETS, ids.filter((id) => !markets.has(id)))) markets.set(m.id, m);
+  await findHouseMoney([...markets.values()]);
+  const now = Math.floor(Date.now() / 1000);
+  return { ...trackRecord(covered, markets, (id) => house.has(id), now, FEE_BPS), latest: more ? RECORD_BETS : undefined };
 }
 
 export const loadBetsIn = (m: Market) => loadMarketBets(MARKETS, m);

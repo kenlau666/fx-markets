@@ -61,6 +61,11 @@ export function dollars(units: bigint): string {
   return `$${tusd(units).replace(/\.00$/, "")}`;
 }
 
+/** A gain or a loss: +$14.90, −$5, $0. */
+export function change(units: bigint): string {
+  return units < 0n ? `−${dollars(-units)}` : units > 0n ? `+${dollars(units)}` : dollars(0n);
+}
+
 /** Time left as "2d 4h", "3h 12m", "4m 09s" or "9s". */
 export function countdown(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
