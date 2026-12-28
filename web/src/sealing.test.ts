@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Market, TxError, UNIT } from "@fx-markets/client";
-import { type Sealing, mayHaveLanded, sealingState, stakeProblem } from "./sealing.ts";
+import { type Sealing, mayHaveLanded, pickStage, sealingState, stakeProblem } from "./sealing.ts";
 
 const sealing: Sealing = { market: {} as Market, side: "Weaker", stake: 10n * UNIT };
 
@@ -20,6 +20,14 @@ test("a bet reported as failed still counts as placed if it is on the chain", ()
   assert.equal(sealingState(failed, []), "failed");
   assert.equal(sealingState(failed, [{ commitment: "ab12" }]), "placed");
   assert.equal(sealingState({ ...failed, commitment: undefined }, [{ commitment: "ab12" }]), "failed");
+});
+
+test("a window left open stops saying that nobody can read the pick once anyone can", () => {
+  const m = { closeAt: 1000 };
+  assert.equal(pickStage(m, 999), "sealed");
+  assert.equal(pickStage(m, 1000), "closed");
+  assert.equal(pickStage(m, 1029), "closed");
+  assert.equal(pickStage(m, 1030), "readable");
 });
 
 test("only an unknown outcome leaves room for doubt", () => {

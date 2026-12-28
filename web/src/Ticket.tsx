@@ -34,7 +34,7 @@ export function Ticket(props: Props) {
   return (
     <>
       {now < m.closeAt ? <BetTicket {...props} setSealing={setSealing} /> : <ClosedTicket {...props} />}
-      {sealing && <SealDialog sealing={sealing} mine={world.mine} onClose={() => setSealing(null)} />}
+      {sealing && <SealDialog {...{ sealing, now }} market={m} mine={world.mine} onClose={() => setSealing(null)} />}
     </>
   );
 }

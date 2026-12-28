@@ -1,20 +1,27 @@
-import { type Bet, toRate } from "@fx-markets/client";
+import { type Bet, type Market, SEAL_MARGIN, SETTLE_DELAY, type Side, claimsOpen, payoutOf, toRate } from "@fx-markets/client";
 import { useEffect, useRef, useState } from "react";
-import { txUrl } from "./config";
+import { FEE_BPS, txUrl } from "./config";
 import { Envelope } from "./Envelope";
-import { dayTime, dollars, rate } from "./format";
+import { countdown, dayTime, dollars, rate } from "./format";
 import { wordFor } from "./market";
-import { type Sealing, sealingState } from "./sealing";
+import { type Sealing, pickStage, sealingState } from "./sealing";
+import { Outcome } from "./Ticket";
 
-/** The moment a pick is sealed: it goes in the envelope, the wax lands, and the bet goes to Stellar. */
-export function SealDialog({ sealing, mine, onClose }: { sealing: Sealing; mine: Bet[]; onClose: () => void }) {
-  const { market: m, side, stake, commitment, hash, error } = sealing;
+/**
+ * The moment a pick is sealed: it goes in the envelope, the wax lands, and the bet goes to
+ * Stellar. Left open, it follows the bet: betting closes, the seal opens, the market settles.
+ */
+export function SealDialog({ sealing, market: m, mine, now, onClose }: {
+  sealing: Sealing; market: Market; mine: Bet[]; now: number; onClose: () => void;
+}) {
+  const { side, stake, commitment, hash, error } = sealing;
   const state = sealingState(sealing, mine);
   const placed = state === "placed";
   const onChain = mine.find((b) => b.commitment === commitment);
   const dialog = useRef<HTMLDialogElement>(null);
   const [ciphertext, setCiphertext] = useState("");
   const pending = state === "sending";
+  const stage = placed ? pickStage(m, now) : "sealed";
 
   useEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => {
@@ -26,20 +33,26 @@ export function SealDialog({ sealing, mine, onClose }: { sealing: Sealing; mine:
       ref={dialog} className="moment" aria-labelledby="seal-title"
       onCancel={(e) => pending && e.preventDefault()} onClose={onClose}
     >
-      {state === "failed" ? <Envelope state="open" side={side} /> : <Envelope state="sealing" side={side} />}
+      {state === "failed" || stage === "readable" ? <Envelope state="open" side={side} /> : <Envelope state="sealing" side={side} />}
       <div role="status">
         <h2 id="seal-title">
           {state === "failed" ? "The bet didn't go through" : state === "unsure" ? "Still waiting for Stellar"
-            : placed ? "Your pick is sealed" : `Sealing ${wordFor(side)} ${rate(toRate(m.strike))}`}
+            : placed ? { sealed: "Your pick is sealed", closed: "Betting has closed", readable: m.outcome === "Pending" ? "Your pick is open" : <Outcome market={m} /> }[stage] : `Sealing ${wordFor(side)} ${rate(toRate(m.strike))}`}
         </h2>
         <p>
           {state === "failed" ? error!.text
             : state === "unsure" ? "The network hasn't confirmed this bet, so it may or may not have gone in. Your pick is saved in this browser, and we keep checking. Don't bet again yet: if it's in, it will show up here and under My bets."
-            : placed ? `Nobody can read it until ${dayTime(m.closeAt)}, when every seal on this market opens by itself. You don't need to come back.`
+            : placed ? {
+              sealed: `Nobody can read it until ${dayTime(m.closeAt)}, when every seal on this market opens by itself. You don't need to come back.`,
+              closed: `Still sealed. The key to every pick arrives in ${countdown(m.closeAt + SEAL_MARGIN - now)}.`,
+              readable: m.outcome === "Pending"
+                ? `Everyone can now see that you picked ${wordFor(side)}. The market settles after ${dayTime(m.settleAt + SETTLE_DELAY)}, and winners are paid without coming back.`
+                : resultOf(m, side, stake, now),
+            }[stage]
               : `Your pick is locked on this device. Sending the envelope and ${dollars(stake)} to Stellar…`}
         </p>
       </div>
-      {placed && ciphertext && (
+      {placed && stage !== "readable" && ciphertext && (
         <figure>
           <figcaption>Your pick, as everyone else sees it</figcaption>
           <code>{ciphertext.slice(-168)}</code>
@@ -51,4 +64,13 @@ export function SealDialog({ sealing, mine, onClose }: { sealing: Sealing; mine:
       </div>
     </dialog>
   );
+}
+
+/** How it went, once the market has settled. */
+function resultOf(m: Market, side: Side, stake: bigint, now: number): string {
+  if (!claimsOpen(m, now)) return `You picked ${wordFor(side)}. Payouts start when every pick is open.`;
+  const amount = payoutOf(m, { stake, pick: side }, FEE_BPS);
+  if (amount === 0n) return `You picked ${wordFor(side)}, so your ${dollars(stake)} goes to the winners.`;
+  if (m.outcome !== side) return `You get your ${dollars(stake)} back.`;
+  return `You picked ${wordFor(side)}, and won ${dollars(amount - stake)}. With your stake, ${dollars(amount)} goes to your account.`;
 }
