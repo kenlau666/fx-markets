@@ -92,7 +92,13 @@ export const houseSides = (placed, strongerFirst) =>
 const QUICK_MOVE = 2; // periods, about as long as a quick market's bets are open
 const MIN_SAMPLES = 10;
 const MIN_CHANGED = 0.9;
-const MIN_MEDIAN_MOVE = 0.00005; // half a hundredth of a percent
+/**
+ * A thousandth of a percent. On mainnet prices from Monday 21 to Thursday 24 December 2026,
+ * the liveliest currency moved at least 2.5 times this before every quick market. Accepting
+ * prices that change less often doesn't help: at half the periods, the price stood still
+ * from closing to settlement in 12% of the rounds that added, against 2% this way.
+ */
+const MIN_MEDIAN_MOVE = 0.00001;
 
 /**
  * The currency for the next quick market: the one that has moved most in the last hour or

@@ -125,6 +125,15 @@ test("a currency that stands still, or whose price is old, is never picked", () 
   assert.equal(pickQuick({ BRL: wobble(5.65, 0.001) }, S + 600)?.currency, "BRL");
 });
 
+test("in quiet hours a small move is enough, but a price that rarely changes still isn't", () => {
+  const quiet = wobble(19.9, 0.00003); // moves of about 0.003%, as on Christmas Eve
+  const jumpy = prices(Array.from({ length: 19 }, (_, i) => 5.65 + 0.01 * (i >> 1))); // changes every other period
+  assert.equal(pickQuick({ MXN: quiet }, S)?.currency, "MXN");
+  assert.equal(pickQuick({ BRL: jumpy, MXN: quiet }, S)?.currency, "MXN");
+  assert.equal(pickQuick({ BRL: jumpy }, S), undefined);
+  assert.equal(pickQuick({ MXN: quiet, NGN: wobble(1398, 0.0003) }, S)?.currency, "NGN"); // livelier comes first
+});
+
 test("the keeper only takes up a quick market of its own", () => {
   const terms = quickTerms({ currency: "MXN", strike: toOraclePrice(19.9) }, { closeAt: S - 120, settleAt: S });
   const m = market({ ...terms, id: 9 });
