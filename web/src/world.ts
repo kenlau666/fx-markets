@@ -1,6 +1,6 @@
 // What to show from everything on the chain. Nothing here touches the network.
 import {
-  type Bet, type Market, SEAL_MARGIN, SETTLE_DELAY, type Side, isQuick, toRate,
+  type Bet, type Market, QUICK_CLOSE_BEFORE, SEAL_MARGIN, SETTLE_DELAY, type Side, isQuick, toRate,
 } from "@fx-markets/client";
 
 export interface Spot {
@@ -71,6 +71,35 @@ export function quickMarket(w: World, now: number): Market | undefined {
   return [...w.markets.values()]
     .filter((m) => isQuick(m) && w.house.has(m.id) && isOpen(m, now) && m.closeAt - now >= QUICK_MIN_LEFT)
     .sort((a, b) => a.closeAt - b.closeAt)[0];
+}
+
+/** The keeper opens a quick market for every ten minutes, this long or more before it closes. */
+const QUICK_EVERY = 600;
+const QUICK_LEAD = 180;
+
+/**
+ * Why no quick market is on offer, as far as the app can tell:
+ * - "shut": currency markets are, until about `until`.
+ * - "late": the keeper is behind with prices or payouts.
+ * - "unknown": the keeper is on time and could have opened one. It doesn't when no currency
+ *   moves, or when its run ends too soon to finish the round, and the chain doesn't say which.
+ */
+export type NoQuickMarket = { why: "shut"; until: number } | { why: "late" } | { why: "unknown" };
+
+export function whyNoQuickMarket(w: World, now: number): NoQuickMarket {
+  const next = Math.ceil((now + QUICK_LEAD + QUICK_CLOSE_BEFORE) / QUICK_EVERY) * QUICK_EVERY;
+  let until = next;
+  while (!isTradingTime(until)) until += QUICK_EVERY;
+  if (until > next) return { why: "shut", until };
+  return { why: keeperOnTime(w) ? "unknown" : "late" };
+}
+
+/** When the keeper opens markets: the same hours as in scripts/targets.mjs, which a test compares. */
+function isTradingTime(t: number): boolean {
+  const d = new Date(t * 1000);
+  const [day, hour] = [d.getUTCDay(), d.getUTCHours()];
+  const holiday = ["12-25", "01-01"].includes(d.toISOString().slice(5, 10));
+  return !holiday && day !== 6 && !(day === 0 && hour < 22) && !(day === 5 && hour >= 21);
 }
 
 /** Is something about to change that this visitor may be watching? */

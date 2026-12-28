@@ -6,7 +6,7 @@ import { CURRENCIES, FEE_BPS, SYMBOLS } from "./config";
 import { Envelope } from "./Envelope";
 import { ago, clock, countdown, day, dayTime, gap, rate, shortTime } from "./format";
 import { LateNotice } from "./LateNotice";
-import { closedMarkets, openMarkets, quickMarket, strangersMarkets, wordFor } from "./market";
+import { type World, closedMarkets, openMarkets, quickMarket, strangersMarkets, whyNoQuickMarket, wordFor } from "./market";
 import { Pool } from "./Pool";
 import { PriceChart } from "./PriceChart";
 import type { Point } from "./rates";
@@ -50,7 +50,7 @@ export function MarketView({ route, ...props }: ViewProps & { route: string }) {
         </section>
       )}
 
-      <QuickStrip market={quick} shown={market} now={now} />
+      {quick ? <QuickStrip market={quick} shown={market} now={now} /> : <NoQuickStrip world={world} now={now} />}
 
       <nav className="currencies" aria-label="Currencies">
         {Object.keys(CURRENCIES).map((c) => (
@@ -149,8 +149,7 @@ function MarketPage({ market: m, open, past, points, ...props }: Omit<ViewProps,
 }
 
 /** The way in for someone with a quarter of an hour. Only offered while the keeper is on time. */
-function QuickStrip({ market: m, shown, now }: { market?: Market; shown?: Market; now: number }) {
-  if (!m) return null;
+function QuickStrip({ market: m, shown, now }: { market: Market; shown?: Market; now: number }) {
   const paid = m.settleAt + SETTLE_DELAY + 60;
   return (
     <a className="quick" href={`#market-${m.id}`} aria-current={m.id === shown?.id ? "true" : undefined}>
@@ -163,6 +162,23 @@ function QuickStrip({ market: m, shown, now }: { market?: Market; shown?: Market
       </span>
       {m.id !== shown?.id && <span className="button primary">Try it</span>}
     </a>
+  );
+}
+
+/** Says no more than the app can tell from the chain and the clock. */
+function NoQuickStrip({ world, now }: { world: World; now: number }) {
+  const reason = whyNoQuickMarket(world, now);
+  return (
+    <p className="quick none">
+      <span>
+        <strong>No quick market right now</strong>
+        <small>
+          {reason.why === "shut" ? `Currency markets are shut, so rates stand still. Quick markets should be back soon after ${dayTime(reason.until)}.`
+            : reason.why === "late" ? `Our keeper, which opens them, is running late. Prices last reached testnet ${ago(now - world.copiedAt)}. They come back once it has caught up.`
+              : "A new one opens every ten minutes, except when no currency is moving, or while our keeper hands over to its next run. A handover takes up to about half an hour."}
+        </small>
+      </span>
+    </p>
   );
 }
 

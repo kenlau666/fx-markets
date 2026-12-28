@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Market, UNIT, toOraclePrice } from "@fx-markets/client";
+import { quickTimes } from "../../scripts/targets.mjs";
 import { gap, rate } from "./format.ts";
-import { type World, crowdOf, isBusy, keeperOnTime, openMarkets, quickMarket, strangersMarkets } from "./world.ts";
+import { type World, crowdOf, isBusy, keeperOnTime, openMarkets, quickMarket, strangersMarkets, whyNoQuickMarket } from "./world.ts";
 
 const NOW = 1_800_000_000;
 const market = (more: Partial<Market>): Market => ({
@@ -43,6 +44,25 @@ test("no quick market is offered while the keeper is behind", () => {
   assert.equal(quickMarket(world([late, quick(300)], [8, 9]), NOW), undefined);
   const priceless = quick(-3600, { id: 8 }); // one missing price holds a market up for hours, but not the next
   assert.equal(quickMarket(world([priceless, quick(300)], [8, 9]), NOW)?.id, 9);
+});
+
+test("the app says why there is no quick market, and only what it can tell", () => {
+  const at = (iso: string) => Date.parse(iso) / 1000;
+  const fresh = (t: number) => world([], [], { copiedAt: t - 300, loadedAt: t });
+  const why = (iso: string, w = fresh(at(iso))) => whyNoQuickMarket(w, at(iso));
+  assert.deepEqual(why("2026-12-28T12:20:00Z"), { why: "unknown" });
+  assert.deepEqual(why("2026-12-28T12:20:00Z", world([], [], { copiedAt: 0 })), { why: "late" });
+  // Shut is the reason that matters, even if the keeper is late too.
+  assert.deepEqual(why("2027-01-16T12:00:00Z", world([], [], { copiedAt: 0 })), { why: "shut", until: at("2027-01-17T22:00:00Z") });
+  assert.deepEqual(why("2026-12-31T23:50:00Z"), { why: "shut", until: at("2027-01-03T22:00:00Z") }); // New Year, then a weekend
+});
+
+test("the app and the keeper agree on when there are quick markets", () => {
+  const start = Date.parse("2026-12-20T00:00:00Z") / 1000;
+  for (let t = start; t < start + 30 * 86_400; t += 1150) {
+    const w = world([], [], { copiedAt: t, loadedAt: t });
+    assert.equal(whyNoQuickMarket(w, t).why === "shut", quickTimes(t, Infinity) === undefined, new Date(t * 1000).toISOString());
+  }
 });
 
 test("the app refreshes faster when something is about to happen", () => {

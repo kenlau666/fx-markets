@@ -86,6 +86,7 @@ button:disabled { opacity: 0.55; cursor: default; }
 .quick strong, .quick small { display: block; }
 .quick small { font-size: 0.9rem; color: var(--soft); font-variant-numeric: tabular-nums; }
 .quick .button { flex: none; }
+.quick.none, .quick.none:hover { border-color: var(--line); background: none; }
 
 /* ---- currencies ---- */
 .coin {
