@@ -10,7 +10,8 @@ contracts/mirror-oracle   Reflector-compatible oracle on testnet, written by the
 contracts/faucet          pays 1,000 TUSD per account per day from its own balance; no admin
 client/                   ESM + JSDoc types, shared by scripts/ and web/: sealing, RPC, contract types
 web/                      the app (React, Vite, TypeScript); reads chain storage directly, no backend
-scripts/                  Node 22 scripts: demo, keep, relay, verify; lib.mjs relays prices, keeper.mjs decides
+scripts/                  Node 22 scripts: demo, rush, keep, relay, verify. lib.mjs relays prices, keeper.mjs and
+                          targets.mjs decide for keep.mjs, testbed.mjs deploys throwaway contracts for demo and rush
 package.json              npm workspaces, and shortcuts: `npm run app`, `demo`, `verify`, `test`
 deployments/testnet.json  every deployed contract ID; read IDs from here, don't hard-code new ones
 deployments/*-<time>.json tx hashes from end-to-end runs (evidence, never edit by hand)
@@ -36,9 +37,10 @@ Use `stellar contract build`, not `cargo build --target wasm32v1-none`: it appli
 | Command (in `scripts/`) | Keys needed | What it does |
 |---|---|---|
 | `npm run demo` | none | The judge-facing demo (also runs from the repo root). Deploys its own token, mirror and markets from the WASM hashes in `deployments/testnet.json`, runs one market with three hidden picks on a real mainnet price (~15 min), and checks every balance. Exit 1 on any mismatch. |
+| `node rush.mjs 16 3` | none | Deploys its own contracts, then has 16 accounts bet at the same moment, 3 times, and compares what landed with the chain. Exit 1 if a bet was lost or misreported. Run it after touching `submit`, `placeBet` or the fees. |
 | `npm run verify` | none | Compares every mirrored price with mainnet Reflector. Exit 0 = pass, 1 = mismatch, 2 = nothing could be compared (relayer not running). |
 | `npm run relay` | `RELAYER_SECRET` | Copies mainnet Reflector FX prices to the testnet mirror, every minute. |
-| `npm run keep` | `RELAYER_SECRET`, `KEEPER_SECRET` | One pass of the keeper: relay prices, open sealed picks, settle, pay winners, open new markets with house money on both sides. Safe to repeat. Exit 1 if the mirror is still stale afterwards. With `-- --loop` it makes a pass every minute or so for `KEEP_MINUTES`; that is what the hosted job (`.github/workflows/keep.yml`) runs. |
+| `npm run keep` | `RELAYER_SECRET`, `KEEPER_SECRET` | One pass of the keeper: relay prices, open sealed picks, settle, pay winners, open new markets with house money on both sides. Quick markets only in a loop, since a single pass couldn't finish them. Safe to repeat. Exit 1 if the mirror is still stale afterwards. With `-- --loop` it makes a pass every minute or so for `KEEP_MINUTES`; that is what the hosted job (`.github/workflows/keep.yml`) runs. |
 
 ## Keys and what each can do on testnet
 
@@ -47,7 +49,7 @@ Use `stellar contract build`, not `cargo build --target wasm32v1-none`: it appli
 - `fx-keeper`: an ordinary bettor holding TUSD. It has no special rights in any contract.
 - `fx-relayer` and `fx-keeper` are also GitHub Actions secrets, for `keep.yml`. `fxdev` is not, and must not be.
 - **Run only one keeper per deployment.** The hosted job is it for the shared one: two would open duplicate markets and trip over each other's sequence numbers. To try a change, use a deployment of your own.
-- What the keeper decides is in `scripts/keeper.mjs`, without network calls, and has tests. `keep.mjs` only carries it out.
+- What the keeper decides is in `scripts/keeper.mjs`, and when its markets open, close and settle in `scripts/targets.mjs`. Neither makes network calls, and both have tests. `keep.mjs` only carries it out.
 - Keys live in the `stellar` CLI keystore (`stellar keys show <name>`). Never write a secret into a file in this repo.
 
 ## Rules for changes
@@ -56,6 +58,9 @@ Use `stellar contract build`, not `cargo build --target wasm32v1-none`: it appli
 - The commitment layout is shared by `commitment_hash` in Rust and `commitmentHash` in `client/seal.mjs`. Both test the same vector; change them together or not at all.
 - **Money must balance.** A settled market whose bets are all claimed leaves the contract holding 0, apart from rounding dust. A winner never gets back less than the stake.
 - Bets close before the first averaged price, and seals open `SEAL_MARGIN` seconds after bets close. Keep both gaps.
+- **Never send a transaction again unless it is certain that it didn't run.** `submit` in `client/stellar.mjs` knows the difference (`TxError.outcome`); reads and simulations are retried freely.
+- A bet reserves its slot and `SPARE_SLOTS` more, with write bytes for each. Slots that already exist count against the ledger's write limit, so more spare slots is not simply better: measure with `rush.mjs`.
+- New markets must require every price in the window (`minRecords` = `records`). With fewer, anyone can settle early on the part that suits them.
 - Encode and decode contract types only in `client/markets.mjs`. Struct fields must be in byte order, or the network rejects the call.
 - The markets contract's error codes start at 101, so they can't be confused with the token's (10 is "balance too low"). The faucet's start at 1.
 - `drand-client` uses `@noble/hashes` v1 without declaring it. `client/package.json` declares it, so that npm puts v1 at the top level. Don't remove it.
