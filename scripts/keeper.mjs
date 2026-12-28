@@ -6,8 +6,14 @@ import {
 
 /** @import { Bet, Market, Terms } from "@fx-markets/client" */
 
-export const RECORDS = 6; // settle on a 30-minute average
-const MIN_RECORDS = 3;
+/** Markets settle on a 30-minute average. */
+const RECORDS = 6;
+/**
+ * All of them. With fewer, anyone could settle on part of the window whenever the relayer is
+ * late, and would do so when that part suits them. The price is that one missing period
+ * refunds the market, six hours after its settlement time.
+ */
+const MIN_RECORDS = RECORDS;
 /** Older winners have been paid by an earlier pass. Failing that, they can collect in the app. */
 const PAY_WITHIN = 3 * 86_400;
 /** The key to the seals can be a few seconds late. */

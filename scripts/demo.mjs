@@ -90,8 +90,8 @@ async function main() {
   const now0 = (Date.now() / 1000) | 0;
   const relay = (since) => relayOnce({
     mirror, keypair: stranger, codes: [CURRENCY], since, records: 6,
-    log: () => {}, warn: (m) => say(dim(`mainnet read retry: ${m.trim()}`)),
-  });
+    log: () => {},
+  }).catch((e) => say(dim(`relay retry: ${e.message}`)));
   let spot;
   for (let i = 0; !spot; i++) {
     await relay(now0 - 3 * RESOLUTION);
@@ -149,7 +149,7 @@ async function main() {
   step(`7. Waiting for the ${fmtTime(settleAt)} price, plus the 10-minute settlement delay`);
   const settleFrom = settleAt + SETTLE_DELAY + 5;
   while (Date.now() / 1000 < settleFrom || Number(await read(TESTNET, mirror, "last_timestamp")) < settleAt) {
-    await relay(settleAt - RESOLUTION).catch((e) => say(dim(`relay retry: ${e.message}`)));
+    await relay(settleAt - RESOLUTION);
     const left = Math.max(0, Math.ceil((settleFrom - Date.now() / 1000) / 60));
     const last = await read(TESTNET, mirror, "lastprice", assetScVal(CURRENCY));
     say(dim(`${left ? `~${left} min left` : "waiting for the mainnet price"}; latest USD/${CURRENCY} ${rate(last.price)} at ${fmtTime(Number(last.timestamp))}`));

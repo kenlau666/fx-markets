@@ -74,6 +74,12 @@ test("the keeper finds its own market again, whatever terms it was opened with",
   assert.equal(existing([market({ currency: "MXN" })], terms, house(1)), undefined);
 });
 
+test("new markets need every price in the window", () => {
+  const terms = usualTerms("BRL", 5.65, { closeAt: S - 3600, settleAt: S });
+  assert.equal(terms.records, 6);
+  assert.equal(terms.minRecords, 6);
+});
+
 test("a market with the usual terms is adopted if its strike is sane, but the keeper's own comes first", () => {
   const terms = usualTerms("BRL", 5.65, { closeAt: S - 3600, settleAt: S });
   const fair = market({ ...terms, id: 5 });

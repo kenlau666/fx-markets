@@ -1,7 +1,7 @@
 // Reading mainnet Reflector and writing the testnet mirror. Everything shared with
 // the web app lives in ../client and is re-exported here.
 import { xdr } from "@stellar/stellar-sdk";
-import { MAINNET, TESTNET, assetScVal, fmtTime, i128, invoke, read, u32, u64 } from "@fx-markets/client";
+import { MAINNET, RESOLUTION, TESTNET, assetScVal, fmtTime, i128, invoke, read, u32, u64 } from "@fx-markets/client";
 
 export * from "@fx-markets/client";
 
@@ -42,44 +42,41 @@ async function withRetries(fn, tries = 3) {
  *
  * One read covers the last 100 minutes. `periods` lists older timestamps that must
  * not be skipped (the prices an unsettled market settles on); mainnet keeps 24 hours.
+ * A price skipped now can't be added later, so if any read fails nothing is written.
  * Returns the number of periods written.
  */
 export async function relayOnce({
   mirror = TESTNET.mirror, keypair, codes, since = 0, records = 20, periods = [],
-  log = console.log, warn = console.warn,
+  log = console.log,
 }) {
   const [allCodes, lastRaw] = await Promise.all([
     codes ?? mirrorAssets(mirror),
     read(TESTNET, mirror, "last_timestamp"),
   ]);
   const last = Math.max(Number(lastRaw), since - 1);
+  if (Date.now() / 1000 < last + RESOLUTION) return 0; // no newer period can exist yet
 
   // timestamp -> Map(code -> price)
   const byTs = new Map();
-  const results = await Promise.allSettled(allCodes.map((c) => mainnetPrices(c, records)));
-  results.forEach((r, i) => {
-    if (r.status === "rejected") {
-      warn(`  ${allCodes[i]}: mainnet read failed: ${r.reason.message}`);
-      return;
-    }
-    for (const { timestamp, price } of r.value) {
+  const results = await Promise.all(allCodes.map((c) => mainnetPrices(c, records)));
+  results.forEach((prices, i) => {
+    for (const { timestamp, price } of prices) {
       if (timestamp <= last) continue;
       if (!byTs.has(timestamp)) byTs.set(timestamp, new Map());
       byTs.get(timestamp).set(allCodes[i], price);
     }
   });
 
-  for (const ts of periods.filter((t) => t > last && !byTs.has(t))) {
-    for (const code of allCodes) {
-      const p = await withRetries(() =>
-        read(MAINNET, MAINNET.oracle, "price", assetScVal(code), u64(ts)));
-      if (!p || Number(p.timestamp) !== ts) continue;
-      if (!byTs.has(ts)) byTs.set(ts, new Map());
-      byTs.get(ts).set(code, BigInt(p.price));
-    }
+  // Ask for what is still missing by name: older periods, and currencies that were read just
+  // before a new period came out. What mainnet doesn't have now, it never will.
+  for (const ts of periods) if (ts > last && !byTs.has(ts)) byTs.set(ts, new Map());
+  const gaps = [...byTs].flatMap(([ts, prices]) => allCodes.filter((c) => !prices.has(c)).map((code) => ({ ts, code })));
+  for (const { ts, code } of gaps) {
+    const p = await withRetries(() => read(MAINNET, MAINNET.oracle, "price", assetScVal(code), u64(ts)));
+    if (p && Number(p.timestamp) === ts) byTs.get(ts).set(code, BigInt(p.price));
   }
 
-  const pending = [...byTs.keys()].sort((a, b) => a - b);
+  const pending = [...byTs.keys()].filter((ts) => byTs.get(ts).size).sort((a, b) => a - b);
   for (const ts of pending) {
     const prices = byTs.get(ts);
     const assets = [...prices.keys()];
