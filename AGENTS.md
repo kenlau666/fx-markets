@@ -42,6 +42,8 @@ Use `stellar contract build`, not `cargo build --target wasm32v1-none`: it appli
 | `npm run relay` | `RELAYER_SECRET` | Copies mainnet Reflector FX prices to the testnet mirror, every minute. |
 | `npm run keep` | `RELAYER_SECRET`, `KEEPER_SECRET` | One pass of the keeper: relay prices, open sealed picks, settle, pay winners, open new markets with house money on both sides. Quick markets only in a loop, since a single pass couldn't finish them. Safe to repeat. Exit 1 if the mirror is still stale afterwards. With `-- --loop` it makes a pass every minute or so for `KEEP_MINUTES`; that is what the hosted job (`.github/workflows/keep.yml`) runs. |
 
+The app is published by `.github/workflows/pages.yml` when something it is built from changes on `main`. It is served under `/fx-markets/`, so keep asset paths relative (`base: "./"` in `web/vite.config.ts`).
+
 ## Keys and what each can do on testnet
 
 - `fx-relayer`: the mirror oracle's admin. **It can write any price**, so settlement trusts it. `npm run verify` is how anyone checks it against mainnet.

@@ -5,16 +5,19 @@
 ![A quick market on USD/MXN: the line, the last day of rates, and a bet to place](docs/market.jpg)
 
 <p>
-  <img src="docs/sealed.jpg" width="250" alt="Your pick is sealed: the app shows the encrypted text that everyone else sees">
-  <img src="docs/opened.jpg" width="500" alt="After betting closes, the envelopes open and show how the pool split">
+  <img src="docs/sealed.jpg" width="190" alt="Your pick is sealed: the app shows the encrypted text that everyone else sees">
+  <img src="docs/opened.jpg" width="400" alt="After betting closes, the envelopes open and show how the pool split">
+  <img src="docs/won.jpg" width="250" alt="You won $4.90: the payout has already arrived">
 </p>
 
-*The app on testnet: a market, a pick being sealed on a phone, and the picks after betting closed.*
+*The app on testnet: a market, a pick being sealed on a phone, the picks after betting closed, and a payout.*
 
-**Try it** (Node 22+; no keys, no wallet):
+**Try it in your browser: [kenlau666.github.io/fx-markets](https://kenlau666.github.io/fx-markets/)**. It runs on Stellar testnet with test money, and needs no wallet or sign-up.
+
+Or run it yourself (Node 22+, no keys):
 
 ```sh
-npm run app     # the web app, on live testnet data
+npm run app     # the same web app, from your copy
 npm run demo    # a whole market in the terminal, from hidden picks to payout, in about 15 minutes
 ```
 
@@ -99,7 +102,7 @@ This helps, but doesn't solve it. If rates move at random, someone who bets at c
 
 ## How to run
 
-**The web app.** You need Node 22+; no wallet and no keys. It opens on <http://localhost:5173> and talks straight to Stellar testnet and drand, with no server of ours in between:
+**The web app.** You need Node 22+; no wallet and no keys. It opens on <http://localhost:5173>, and like the [hosted one](https://kenlau666.github.io/fx-markets/) it talks straight to Stellar testnet and drand, with no server of ours in between:
 
 ```sh
 npm run app
@@ -169,7 +172,7 @@ Two earlier versions are retired and listed there too: a market where winners ha
 | Accounts | A throwaway account the app keeps in your browser | A wallet; not built yet |
 
 Known limits:
-- **Busy moments.** Every bet names its storage slot in advance, so bets that arrive together collide. Each one now reserves the next 15 slots too, and the client sends again whatever certainly didn't run. On testnet on 28 Dec 2026, 16 bets sent at the same moment all landed in each of six rounds (median 10 to 25 seconds, slowest 65), and 40 at once all landed in each of three (median 25 to 30 seconds, slowest 65). We haven't tried more. To measure it yourself: `npm ci && node scripts/rush.mjs 16 3`.
+- **Busy moments.** Every bet names its storage slot in advance, so bets that arrive together collide. Each one now reserves the next 15 slots too, and the client sends again whatever certainly didn't run. On testnet on 28 Dec 2026, 16 bets sent at the same moment all landed in each of nine rounds (median 5 to 25 seconds, slowest 65), and 40 at once all landed in each of three (median 25 to 30 seconds, slowest 65). We haven't tried more. To measure it yourself: `npm ci && node scripts/rush.mjs 16 3`.
 - **Unknown payout.** You can't see your odds when you bet, and until closing the market gives no forecast. That is the price of hiding the split. Afterwards the app shows how it split without house money, if at least two others bet.
 - **Real money** would need a security audit, and legal advice on betting rules in each country.
 
@@ -209,6 +212,7 @@ scripts/rush.mjs          how many bets land when many arrive at once (its own c
 scripts/keep.mjs          the hosted job; keeper.mjs decides what to do, targets.mjs when markets run
 scripts/relay.mjs         copies mainnet Reflector prices to the mirror
 scripts/verify.mjs        checks every mirrored price against mainnet (no keys)
+.github/workflows/        tests, the keeper, and publishing the app to GitHub Pages
 deployments/              contract IDs, and evidence from end-to-end runs
 ```
 
