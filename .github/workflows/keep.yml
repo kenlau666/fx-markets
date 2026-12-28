@@ -1,6 +1,7 @@
-# Hosts the relayer and the keeper: one pass every ten minutes. GitHub may start
-# scheduled runs late, so each pass also copies any older price that an unsettled market
-# still needs (see scripts/keep.mjs).
+# Hosts the relayer and the keeper (scripts/keep.mjs). GitHub starts scheduled runs hours
+# late, so a run doesn't make one pass: it keeps making them for most of the six hours a
+# job may last. Runs that start meanwhile wait in the concurrency group, where GitHub holds
+# only the latest one, and it takes over when this one ends.
 name: keep
 on:
   schedule:
@@ -15,9 +16,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  pass:
+  keep:
     runs-on: ubuntu-latest
-    timeout-minutes: 9
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -25,7 +26,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --no-audit --no-fund -w scripts -w client
-      - run: node scripts/keep.mjs
+      - run: node scripts/keep.mjs --loop
         env:
+          KEEP_MINUTES: 340
           RELAYER_SECRET: ${{ secrets.RELAYER_SECRET }}
           KEEPER_SECRET: ${{ secrets.KEEPER_SECRET }}

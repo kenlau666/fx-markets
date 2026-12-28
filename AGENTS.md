@@ -10,7 +10,7 @@ contracts/mirror-oracle   Reflector-compatible oracle on testnet, written by the
 contracts/faucet          pays 1,000 TUSD per account per day from its own balance; no admin
 client/                   ESM + JSDoc types, shared by scripts/ and web/: sealing, RPC, contract types
 web/                      the app (React, Vite, TypeScript); reads chain storage directly, no backend
-scripts/                  Node 22 scripts: demo, keep, relay, verify; lib.mjs relays prices
+scripts/                  Node 22 scripts: demo, keep, relay, verify; lib.mjs relays prices, keeper.mjs decides
 package.json              npm workspaces, and shortcuts: `npm run app`, `demo`, `verify`, `test`
 deployments/testnet.json  every deployed contract ID; read IDs from here, don't hard-code new ones
 deployments/*-<time>.json tx hashes from end-to-end runs (evidence, never edit by hand)
@@ -38,7 +38,7 @@ Use `stellar contract build`, not `cargo build --target wasm32v1-none`: it appli
 | `npm run demo` | none | The judge-facing demo (also runs from the repo root). Deploys its own token, mirror and markets from the WASM hashes in `deployments/testnet.json`, runs one market with three hidden picks on a real mainnet price (~15 min), and checks every balance. Exit 1 on any mismatch. |
 | `npm run verify` | none | Compares every mirrored price with mainnet Reflector. Exit 0 = pass, 1 = mismatch, 2 = nothing could be compared (relayer not running). |
 | `npm run relay` | `RELAYER_SECRET` | Copies mainnet Reflector FX prices to the testnet mirror, every minute. |
-| `npm run keep` | `RELAYER_SECRET`, `KEEPER_SECRET` | One pass of the hosted job (`.github/workflows/keep.yml`, every 10 minutes): relay prices, open sealed picks, settle, pay winners, open new markets with house money on both sides. Safe to repeat. Exit 1 if the mirror is still stale afterwards. |
+| `npm run keep` | `RELAYER_SECRET`, `KEEPER_SECRET` | One pass of the keeper: relay prices, open sealed picks, settle, pay winners, open new markets with house money on both sides. Safe to repeat. Exit 1 if the mirror is still stale afterwards. With `-- --loop` it makes a pass every minute or so for `KEEP_MINUTES`; that is what the hosted job (`.github/workflows/keep.yml`) runs. |
 
 ## Keys and what each can do on testnet
 
@@ -46,6 +46,8 @@ Use `stellar contract build`, not `cargo build --target wasm32v1-none`: it appli
 - `fxdev`: issuer of the TUSD test token (can mint any amount), deployer, and fee receiver. It has no power over the markets contract: no admin function exists.
 - `fx-keeper`: an ordinary bettor holding TUSD. It has no special rights in any contract.
 - `fx-relayer` and `fx-keeper` are also GitHub Actions secrets, for `keep.yml`. `fxdev` is not, and must not be.
+- **Run only one keeper per deployment.** The hosted job is it for the shared one: two would open duplicate markets and trip over each other's sequence numbers. To try a change, use a deployment of your own.
+- What the keeper decides is in `scripts/keeper.mjs`, without network calls, and has tests. `keep.mjs` only carries it out.
 - Keys live in the `stellar` CLI keystore (`stellar keys show <name>`). Never write a secret into a file in this repo.
 
 ## Rules for changes

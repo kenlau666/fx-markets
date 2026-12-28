@@ -1,7 +1,9 @@
-// Keeps the shared testnet deployment running. One pass, then exit; run it on a timer.
+// Keeps the shared testnet deployment running.
 //
-//   RELAYER_SECRET=S... KEEPER_SECRET=S... node keep.mjs
+//   RELAYER_SECRET=S... KEEPER_SECRET=S... node keep.mjs          # one pass, then exit
+//   RELAYER_SECRET=S... KEEPER_SECRET=S... node keep.mjs --loop   # pass after pass, for KEEP_MINUTES
 //
+// Each pass:
 // 1. Copies new mainnet Reflector prices to the mirror (relayer key).
 // 2. Opens every sealed pick in markets where betting has closed.
 // 3. Settles every market that is due.
@@ -9,72 +11,110 @@
 // 5. Opens new markets on five currencies and puts the same house stake on both sides,
 //    so there is always something to win.
 //
-// Steps 2 to 4 are open to anyone; this just makes sure someone does them. The keeper has
-// no special rights in the contract, and can't read a pick before betting closes either.
-// Every step is safe to repeat, so a pass that fails halfway is completed by the next one.
+// Steps 2 and 4 are open to anyone, and so is 3 once the price is mirrored; this just makes
+// sure someone does them. The keeper has no special rights in the contract, and can't read
+// a pick before betting closes either. What to do when is decided in keeper.mjs. Every step
+// is safe to repeat, so whatever one pass fails to do, the next one does.
 import { readFileSync } from "node:fs";
 import { Keypair, hash } from "@stellar/stellar-sdk";
 import {
-  RESOLUTION, SEAL_MARGIN, SETTLE_DELAY, TESTNET, UNIT, VOID_AFTER,
-  assetScVal, claimsOpen, fmtTime, invoke, loadMarketBets, loadMarkets, loadUserBets, marketParams,
-  openBet, payoutOf, placeBet, read, relayOnce, roundRate, toOraclePrice, toRate, u32, u64,
+  TESTNET, UNIT, assetScVal, claimsOpen, fmtTime, invoke, loadBets, loadMarkets, marketParams,
+  openBet, placeBet, read, relayOnce, toRate, u32, u64,
 } from "./lib.mjs";
-import { CLOSE_BEFORE, marketTimes } from "./targets.mjs";
+import {
+  betsToPay, existing, isLive, nextPassIn, periodsToSettle, picksDue, settleDue, usualTerms,
+} from "./keeper.mjs";
+import { marketTimes } from "./targets.mjs";
 
 const { markets: MARKETS, feeBps: FEE_BPS } = JSON.parse(
   readFileSync(new URL("../deployments/testnet.json", import.meta.url), "utf8"),
 );
 const CURRENCIES = ["BRL", "MXN", "NGN", "PHP", "INR"];
-const RECORDS = 6; // settle on a 30-minute average
-const MIN_RECORDS = 3;
 const HOUSE_STAKE = 25n * UNIT; // on each side
-const RECENT_MARKETS = 200;
+const LOOK_BACK = 2000; // markets; more than are ever opened in the longest one's lifetime
 const STALE = 30 * 60;
-const TIME_BUDGET = 7 * 60_000; // the hosted job is stopped after nine minutes
+const PASS_BUDGET = 7 * 60; // seconds; what is left then waits for the next pass
 
 const relayer = Keypair.fromSecret(need("RELAYER_SECRET"));
 const keeper = Keypair.fromSecret(need("KEEPER_SECRET"));
 const now = () => Math.floor(Date.now() / 1000);
-const startedAt = Date.now();
+/** When the last pass may start. */
+const until = process.argv.includes("--loop") ? now() + 60 * Number(process.env.KEEP_MINUTES ?? 60) : 0;
 
+/** Markets there is nothing left to do on. */
+const done = new Set();
+let markets = [];
 let failures = 0;
-let markets = await recentMarkets();
+let passStarted = 0;
 
-await attempt("relay", () => relayOnce({ keypair: relayer, periods: periodsToSettle() }));
-const mirrorAt = Number(await read(TESTNET, TESTNET.mirror, "last_timestamp"));
-await openPicks();
-await settleDue();
-markets = await recentMarkets();
-await payOut();
-if (now() - mirrorAt < STALE) {
-  for (const currency of CURRENCIES) await attempt(`new ${currency} markets`, () => stock(currency));
-} else {
-  console.warn(`mirror is stale (${fmtTime(mirrorAt)}), so no markets are opened`);
+let stopping = false;
+let wake = () => {};
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.on(signal, () => {
+    stopping = true; // after this pass
+    wake();
+  });
 }
-console.log(`done: mirror at ${fmtTime(mirrorAt)}, ${failures} step(s) to retry next pass`);
-if (now() - mirrorAt >= STALE) process.exitCode = 1;
+
+for (;;) {
+  let healthy = false;
+  try {
+    healthy = await pass();
+  } catch (e) {
+    console.warn(`pass failed: ${reason(e)}`);
+  }
+  // The last pass decides: a stale mirror or a failed pass at the end is worth a red mark.
+  process.exitCode = healthy ? 0 : 1;
+  const wait = nextPassIn(markets, now());
+  if (stopping || now() + wait > until) break;
+  await new Promise((resolve) => {
+    const timer = setTimeout(resolve, wait * 1000);
+    wake = () => resolve(clearTimeout(timer));
+  });
+  if (stopping) break;
+}
+
+/** One pass. Resolves to whether the mirror is up to date. */
+async function pass() {
+  passStarted = now();
+  failures = 0;
+  await refresh();
+  await attempt("relay", () => relayOnce({ keypair: relayer, periods: periodsToSettle(markets, now()) }));
+  const mirrorAt = Number(await read(TESTNET, TESTNET.mirror, "last_timestamp"));
+  await openPicks();
+  await settle(mirrorAt);
+  await refresh();
+  await payOut();
+  const fresh = now() - mirrorAt < STALE;
+  if (fresh) await stock();
+  else console.warn(`mirror is stale (${fmtTime(mirrorAt)}), so no markets are opened`);
+  console.log(`${fmtTime(now())} pass done in ${now() - passStarted} s: mirror at ${fmtTime(mirrorAt)}, ${failures} step(s) to retry`);
+  return fresh;
+}
 
 // ---------- steps ----------
 
-async function recentMarkets() {
+/** Load the markets there is still something to do on. */
+async function refresh() {
   const count = Number(await read(TESTNET, MARKETS, "market_count"));
-  const first = Math.max(0, count - RECENT_MARKETS);
-  return loadMarkets(MARKETS, Array.from({ length: count - first }, (_, i) => first + i));
+  const ids = [];
+  for (let id = Math.max(0, count - LOOK_BACK); id < count; id++) if (!done.has(id)) ids.push(id);
+  const loaded = await loadMarkets(MARKETS, ids);
+  for (const m of loaded) if (!isLive(m, now())) done.add(m.id);
+  markets = loaded.filter((m) => !done.has(m.id));
 }
 
-/** Past periods that unsettled markets will average, so a late pass can't skip them. */
-function periodsToSettle() {
-  const t = now();
-  const wanted = markets
-    .filter((m) => m.outcome === "Pending" && m.bets > 0 && m.settleAt > t - VOID_AFTER)
-    .flatMap((m) => Array.from({ length: m.records }, (_, k) => m.settleAt - k * RESOLUTION));
-  return [...new Set(wanted)].filter((ts) => ts <= t - RESOLUTION);
+/** The bets of several markets, in one go. */
+async function betsOf(some) {
+  const refs = some.flatMap((m) => Array.from({ length: m.bets }, (_, id) => ({ marketId: m.id, id })));
+  return Map.groupBy(await loadBets(MARKETS, refs), (b) => b.marketId);
 }
 
 async function openPicks() {
-  for (const m of markets) {
-    if (m.opened === m.bets || now() < m.closeAt + SEAL_MARGIN + 10 || claimsOpen(m, now())) continue;
-    for (const bet of await loadMarketBets(MARKETS, m)) {
+  const due = markets.filter((m) => picksDue(m, now()));
+  const bets = await betsOf(due);
+  for (const m of due) {
+    for (const bet of bets.get(m.id) ?? []) {
       if (bet.pick) continue;
       await attempt(`open bet ${bet.id} of #${m.id}`, async () => {
         const { side } = await openBet(MARKETS, keeper, bet);
@@ -84,11 +124,8 @@ async function openPicks() {
   }
 }
 
-async function settleDue() {
-  for (const m of markets) {
-    if (m.outcome !== "Pending" || m.bets === 0 || now() < m.settleAt + SETTLE_DELAY) continue;
-    // Settling before the last period is mirrored would average fewer prices.
-    if (mirrorAt < m.settleAt && now() < m.settleAt + VOID_AFTER) continue;
+async function settle(mirrorAt) {
+  for (const m of markets.filter((m) => settleDue(m, mirrorAt, now()))) {
     await attempt(`settle #${m.id}`, async () => {
       const { value, hash: tx } = await invoke(TESTNET, MARKETS, keeper, "settle", u64(m.id));
       console.log(`settled #${m.id} ${m.currency}: ${value[0]}  tx ${tx}`);
@@ -97,10 +134,12 @@ async function settleDue() {
 }
 
 async function payOut() {
-  for (const m of markets) {
-    if (m.bets === 0 || !claimsOpen(m, now())) continue;
-    for (const bet of await loadMarketBets(MARKETS, m)) {
-      if (bet.paid || payoutOf(m, bet, FEE_BPS) === 0n) continue;
+  const settled = markets.filter((m) => m.outcome !== "Pending");
+  const bets = await betsOf(settled);
+  for (const m of settled) {
+    const owed = betsToPay(m, bets.get(m.id) ?? [], FEE_BPS, now());
+    if (!owed.length && claimsOpen(m, now())) done.add(m.id);
+    for (const bet of owed) {
       await attempt(`pay bet ${bet.id} of #${m.id}`, async () => {
         const { value } = await invoke(TESTNET, MARKETS, keeper, "claim", u64(m.id), u32(bet.id));
         console.log(`paid ${Number(value) / Number(UNIT)} TUSD for bet ${bet.id} of #${m.id}`);
@@ -109,47 +148,42 @@ async function payOut() {
   }
 }
 
-async function stock(currency) {
-  const spot = await read(TESTNET, TESTNET.mirror, "lastprice", assetScVal(currency));
-  if (!spot || now() - Number(spot.timestamp) > STALE) return;
-  const rate = toRate(spot.price);
-  const mine = await loadUserBets(MARKETS, keeper.publicKey());
-  const houseBets = (m) => mine.filter((b) => b.marketId === m.id).length;
-
-  for (const settleAt of marketTimes(now())) {
-    const closeAt = settleAt - CLOSE_BEFORE;
-    // Anyone can create markets, so only adopt one with the usual terms and a sane strike.
-    const usual = markets.filter(
-      (m) =>
-        m.currency === currency && m.settleAt === settleAt && m.closeAt === closeAt &&
-        m.records === RECORDS && m.minRecords === MIN_RECORDS,
-    );
-    let market = usual.find(houseBets) ?? usual.find((m) => Math.abs(toRate(m.strike) / rate - 1) < 0.005);
-    if (!market) {
-      const terms = {
-        currency, closeAt, settleAt, records: RECORDS, minRecords: MIN_RECORDS,
-        strike: toOraclePrice(roundRate(rate)),
-      };
-      const { value } = await invoke(TESTNET, MARKETS, keeper, "create_market", marketParams(terms));
-      market = { ...terms, id: Number(value) };
-      console.log(`new market #${market.id}: USD/${currency} ${roundRate(rate)} at ${fmtTime(settleAt)}`);
-    }
-    for (let n = houseBets(market); n < 2; n++) {
-      await placeBet(MARKETS, keeper, market, houseSide(market.id, n), HOUSE_STAKE);
-    }
+/** Keep a market open for each currency and settlement time, with house money on both sides. */
+async function stock() {
+  const pending = markets.filter((m) => m.outcome === "Pending");
+  const bets = await betsOf(pending);
+  const houseBets = (m) => (bets.get(m.id) ?? []).filter((b) => b.user === keeper.publicKey()).length;
+  for (const currency of CURRENCIES) {
+    await attempt(`new ${currency} markets`, async () => {
+      const spot = await read(TESTNET, TESTNET.mirror, "lastprice", assetScVal(currency));
+      if (!spot || now() - Number(spot.timestamp) > STALE) return;
+      for (const times of marketTimes(now())) {
+        const terms = usualTerms(currency, toRate(spot.price), times);
+        const market = existing(pending, terms, houseBets) ?? await create(terms);
+        await addHouseBets(market, houseBets(market), HOUSE_STAKE);
+      }
+    });
   }
 }
 
-/** Both sides once, in an order that only the keeper's key can tell. */
-function houseSide(marketId, n) {
-  const first = hash(Buffer.concat([keeper.rawSecretKey(), Buffer.from(`house bet ${marketId}`)]))[0] & 1;
-  return (first + n) % 2 === 0 ? "Stronger" : "Weaker";
+async function create(terms) {
+  const { value } = await invoke(TESTNET, MARKETS, keeper, "create_market", marketParams(terms));
+  console.log(`new market #${value}: USD/${terms.currency} ${toRate(terms.strike).toPrecision(5)} at ${fmtTime(terms.settleAt)}`);
+  return { ...terms, id: Number(value) };
+}
+
+/** One on each side, in an order that only the keeper's key can tell. */
+async function addHouseBets(market, placed, stake) {
+  const first = hash(Buffer.concat([keeper.rawSecretKey(), Buffer.from(`house bet ${market.id}`)]))[0] & 1;
+  for (let n = placed; n < 2 && now() < market.closeAt; n++) {
+    await placeBet(MARKETS, keeper, market, (first + n) % 2 === 0 ? "Stronger" : "Weaker", stake);
+  }
 }
 
 // ---------- helpers ----------
 
 async function attempt(what, fn) {
-  if (Date.now() - startedAt > TIME_BUDGET) {
+  if (now() - passStarted > PASS_BUDGET) {
     failures++;
     return;
   }
@@ -157,8 +191,12 @@ async function attempt(what, fn) {
     await fn();
   } catch (e) {
     failures++;
-    console.warn(`${what}: ${String(e.message ?? JSON.stringify(e)).split("\n")[0]}`);
+    console.warn(`${what}: ${reason(e)}`);
   }
+}
+
+function reason(e) {
+  return String(e?.message ?? JSON.stringify(e)).split("\n")[0];
 }
 
 function need(name) {

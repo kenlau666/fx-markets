@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { OPEN_WINDOW, SETTLE_DELAY, UNIT, VOID_AFTER, toOraclePrice } from "@fx-markets/client";
+import {
+  betsToPay, existing, isLive, nextPassIn, periodsToSettle, picksDue, settleDue, usualTerms,
+} from "./keeper.mjs";
+
+const S = 1_800_000_000; // a settlement time, on an oracle period
+/** @returns {any} */
+const market = (more = {}) => ({
+  id: 1, currency: "BRL", strike: toOraclePrice(5.65), closeAt: S - 3600, settleAt: S, records: 6, minRecords: 6,
+  outcome: "Pending", pool: 50n * UNIT, bets: 2, opened: 0, stronger: 0n, weaker: 0n, settlePrice: 0n, settledAt: 0,
+  ...more,
+});
+/** @returns {any} */
+const bet = (more = {}) => ({ marketId: 1, id: 0, user: "G", stake: 25n * UNIT, paid: false, ...more });
+
+test("a market stays live until its winners have had time to be paid", () => {
+  assert.equal(isLive(market(), S + 10 * 86_400), true); // unsettled: still a job to do
+  const settled = market({ outcome: "Weaker", settledAt: S });
+  assert.equal(isLive(settled, S + 86_400), true);
+  assert.equal(isLive(settled, S + 4 * 86_400), false);
+  assert.equal(isLive(market({ bets: 0 }), S - 3601), true); // someone may still bet
+  assert.equal(isLive(market({ bets: 0 }), S - 3600), false);
+});
+
+test("a late pass fetches every period an unsettled market averages, once each", () => {
+  const wanted = periodsToSettle([market(), market({ id: 2, currency: "MXN" })], S + 1000);
+  assert.deepEqual(wanted.sort(), [5, 4, 3, 2, 1, 0].map((k) => S - k * 300));
+});
+
+test("it doesn't fetch periods that are too new, too old or not needed", () => {
+  assert.deepEqual(periodsToSettle([market()], S), [1, 2, 3, 4, 5].map((k) => S - k * 300));
+  assert.deepEqual(periodsToSettle([market()], S + VOID_AFTER), []); // it is void by now
+  assert.deepEqual(periodsToSettle([market({ bets: 0 }), market({ outcome: "Void" })], S + 1000), []);
+});
+
+test("picks are opened once the key is out, and not when it no longer matters", () => {
+  const m = market();
+  assert.equal(picksDue(m, m.closeAt + 39), false);
+  assert.equal(picksDue(m, m.closeAt + 40), true);
+  assert.equal(picksDue(market({ opened: 2 }), S), false);
+  const settled = market({ outcome: "Weaker", settledAt: S, opened: 1 });
+  assert.equal(picksDue(settled, S + OPEN_WINDOW - 1), true);
+  assert.equal(picksDue(settled, S + OPEN_WINDOW), false);
+});
+
+test("nothing settles before the last price is mirrored", () => {
+  const due = S + SETTLE_DELAY;
+  assert.equal(settleDue(market(), S, due - 1), false);
+  assert.equal(settleDue(market(), S, due), true);
+  assert.equal(settleDue(market(), S - 300, due), false);
+  assert.equal(settleDue(market(), S - 300, S + VOID_AFTER), true); // then it is refunded
+  assert.equal(settleDue(market({ bets: 0 }), S, due), false);
+  assert.equal(settleDue(market({ outcome: "Weaker" }), S, due), false);
+});
+
+test("only bets that are owed money and haven't had it are paid", () => {
+  const m = market({ outcome: "Weaker", settledAt: S, opened: 2, stronger: 25n * UNIT, weaker: 25n * UNIT });
+  const bets = [bet({ pick: "Weaker" }), bet({ id: 1, pick: "Stronger" }), bet({ id: 2, pick: "Weaker", paid: true })];
+  assert.deepEqual(betsToPay(m, bets, 200, S).map((b) => b.id), [0]);
+  assert.deepEqual(betsToPay({ ...m, outcome: "Void" }, bets, 200, S).map((b) => b.id), [0, 1]);
+  assert.deepEqual(betsToPay({ ...m, opened: 1 }, bets, 200, S), []); // the split isn't final
+});
+
+test("the keeper finds its own market again, whatever terms it was opened with", () => {
+  const terms = usualTerms("BRL", 5.7, { closeAt: S - 7200, settleAt: S });
+  const house = (/** @type {number[]} */ ...ids) => (/** @type {any} */ m) => (ids.includes(m.id) ? 2 : 0);
+  const old = market({ minRecords: 3 }); // other strike, closing time and minimum
+  assert.equal(existing([old], terms, house(1)), old);
+  assert.equal(existing([old], terms, house()), undefined); // a stranger's
+  assert.equal(existing([market({ records: 1 })], terms, house(1)), undefined); // another kind of market
+  assert.equal(existing([market({ settleAt: S + 21_600 })], terms, house(1)), undefined);
+  assert.equal(existing([market({ currency: "MXN" })], terms, house(1)), undefined);
+});
+
+test("a market with the usual terms is adopted if its strike is sane, but the keeper's own comes first", () => {
+  const terms = usualTerms("BRL", 5.65, { closeAt: S - 3600, settleAt: S });
+  const fair = market({ ...terms, id: 5 });
+  const unfair = market({ ...terms, id: 6, strike: toOraclePrice(5.9) });
+  const none = () => 0;
+  assert.equal(existing([unfair, fair], terms, none), fair);
+  assert.equal(existing([unfair], terms, none), undefined);
+  assert.equal(existing([fair, unfair], terms, (m) => (m.id === 6 ? 1 : 0)), unfair);
+});
+
+test("the next pass is a minute away, or sooner when something falls due", () => {
+  assert.equal(nextPassIn([], S), 60);
+  assert.equal(nextPassIn([market()], S), 60);
+  assert.equal(nextPassIn([market()], S + SETTLE_DELAY - 25), 25);
+  assert.equal(nextPassIn([market({ closeAt: S })], S + 38), 5); // never a busy loop
+  assert.equal(nextPassIn([market({ bets: 0 })], S + SETTLE_DELAY - 25), 60);
+});
