@@ -51,7 +51,7 @@ export function Split({ market: m, opening, now }: { market: Market; opening: Op
       {covered ? (
         <p className="split-cover">
           {now < m.closeAt ? <>Who's ahead? Hidden until betting closes.<span className="wide"> Not even we can see it.</span></>
-            : now < keyAt ? <>Betting has closed. The key to every seal arrives in {countdown(keyAt - now)}.</>
+            : now < keyAt ? <>The key to every seal arrives in {countdown(keyAt - now)}.</>
               : m.bets ? "The key is out. Breaking the seals…" : `Betting closed at ${clock(m.closeAt)} UTC.`}
         </p>
       ) : (

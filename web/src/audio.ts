@@ -58,7 +58,7 @@ function build(): AudioContext {
   squeeze.ratio.value = 5;
   squeeze.connect(a.destination);
   effects = a.createGain();
-  effects.gain.value = 0.8;
+  effects.gain.value = 0.7;
   effects.connect(squeeze);
   music = a.createGain();
   music.gain.value = musicOn() ? MUSIC_LEVEL : 0;
