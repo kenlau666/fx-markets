@@ -24,7 +24,7 @@ export function Splash({ failed }: { failed: boolean }) {
       <main>
         {failed && <p className="problem">The app didn't load. Check your connection, then reload the page.</p>}
         {onMarkets && !returning() && <Hero busy={asked} onStart={start} />}
-        {onMarkets ? <ArenaLoading /> : <p className="loading">Loading from Stellar…</p>}
+        {!failed && (onMarkets ? <ArenaLoading /> : <p className="loading">Loading from Stellar…</p>)}
       </main>
     </>
   );
@@ -48,8 +48,8 @@ export function ArenaLoading() {
     <section className="ticket loading-arena" aria-busy="true">
       <div className="ring">
         <div className="side Weaker"><b>Above</b></div>
-        <div className="pool"><Envelope state="sealed" /><p>Loading markets from Stellar…</p></div>
         <div className="side Stronger"><b>Below</b></div>
+        <div className="pool"><Envelope state="sealed" /><p>Loading markets from Stellar…</p></div>
       </div>
     </section>
   );
