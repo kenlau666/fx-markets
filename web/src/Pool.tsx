@@ -20,7 +20,7 @@ export function Pool({ market: m, opening, arrived, me, now, chosen, choose }: {
   const closed = now >= m.closeAt;
   return (
     <div className="pool">
-      <h2>{dollars(m.pool)} <small>{done ? "in the pool" : "under seal"}</small></h2>
+      <h2>{dollars(m.pool)} <small>{done || now >= m.closeAt + SEAL_MARGIN ? "in the pool" : "under seal"}</small></h2>
       <ul className={`envelopes ${shown.length > 6 ? "many" : shown.length > 2 ? "some" : ""}`}>
         {shown.map((b) => (
           <li key={b.id} className={arrived.has(b.id) ? "arrived" : undefined}>

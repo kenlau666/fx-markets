@@ -468,6 +468,7 @@ footer p { max-width: 90ch; }
   .bar { flex-wrap: wrap; gap: 8px 16px; padding: 10px 0; }
   .sections { order: 3; gap: 18px; }
   .sound { order: 4; }
+  .sound button { padding-inline: 0.5em; font-size: 0.82rem; }
   .purse { gap: 8px; margin-left: auto; font-size: 0.875rem; }
   .name { font-size: 1.1rem; }
   .logo { width: 28px; }
@@ -506,8 +507,8 @@ footer p { max-width: 90ch; }
   .side > span { font-size: 1.1rem; }
   .total { font-size: 1.9rem; }
   .gain { top: 3%; font-size: 1.25rem; }
-  .stamp { font-size: 1.2rem; }
-  .side:has(.stamp) { padding-bottom: 56px; }
+  .stamp { bottom: 12px; border-width: 3px; font-size: 1.1rem; }
+  .side:has(.stamp) { padding-bottom: 58px; }
   .ticket-more { grid-template-columns: minmax(0, 1fr); padding: 14px 12px; }
   .ticket-more > .hint { font-size: 0.8rem; line-height: 1.4; }
   .steps { grid-template-columns: minmax(0, 1fr); gap: 0; }
