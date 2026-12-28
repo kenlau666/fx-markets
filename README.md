@@ -37,6 +37,10 @@ For the contracts you need Rust and the stellar CLI 30+: `cargo test` and `stell
 
 You can still show that you are good. **Every account has a public track record**, with a link to share: markets won, profit, and each result, read from the chain. Your next pick stays sealed on it like everywhere else. It can't prove everything: one person can have many accounts and share only the best one, and the page says so.
 
+![A track record: 1 of 2 markets won, a loss of $20.10, and a third pick that is still sealed](docs/record.jpg)
+
+*One of our own test accounts, on a test copy of the contracts. Its third pick is still sealed.*
+
 It also suits a group that wants to know what each member really thinks. Everyone commits before anyone sees anyone else's answer.
 
 **What we haven't shown** is that many people want this for currencies. We started there because the result is easy to trust: it is a published price, so nobody votes on it, and Reflector already puts it on Stellar. The nearest thing we found is small: [Kalshi's USD/BRL contract](https://kalshi.com/perps/kxusdbrlperp), a leveraged future and not a bet like these, showed $15.9K of trading in 24 hours when we looked on 28 Dec 2026. We don't have regular users yet; most of the money in the markets is our own house money.
