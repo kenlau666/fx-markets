@@ -1,6 +1,6 @@
 # Agent instructions
 
-fx-markets is a Stellar (Soroban) project: a private prediction market on currencies. Picks are timelock-encrypted until betting closes and settle on Reflector FX prices. Read `README.md` first for what it does and what is live on testnet.
+fx-markets is a Stellar (Soroban) project: a private prediction market on currencies. Picks are timelock-encrypted until betting closes and settle on Reflector FX prices. Read `README.md` first for what it does and what is live on testnet, and `docs/details.md` for refunds, the price copy and the keeper.
 
 ## Layout
 
@@ -60,6 +60,7 @@ The app is published by `.github/workflows/pages.yml` when something it is built
 ## Rules for changes
 
 - **A pick must never leave the bettor's machine unsealed before betting closes.** Not to an RPC node in a simulation, not in a log, an event, an error or a URL. Only `client/seal.mjs` handles salts.
+- A track record (`web/src/record.ts`) is worked out only from what is on the chain. Never let in a pick that this browser remembers or has decrypted.
 - The commitment layout is shared by `commitment_hash` in Rust and `commitmentHash` in `client/seal.mjs`. Both test the same vector; change them together or not at all.
 - **Money must balance.** A settled market whose bets are all claimed leaves the contract holding 0, apart from rounding dust. A winner never gets back less than the stake.
 - Bets close before the first averaged price, and seals open `SEAL_MARGIN` seconds after bets close. Keep both gaps.
@@ -70,5 +71,5 @@ The app is published by `.github/workflows/pages.yml` when something it is built
 - The markets contract's error codes start at 101, so they can't be confused with the token's (10 is "balance too low"). The faucet's start at 1.
 - `drand-client` uses `@noble/hashes` v1 without declaring it. `client/package.json` declares it, so that npm puts v1 at the top level. Don't remove it.
 - Every check in a contract should have a test that fails without it. Before adding a check, add that test. A mutation run (break each check, run `cargo test`) caught all 68 on 24 Dec.
-- A deployed contract is immutable: after changing a contract, redeploy, update `deployments/testnet.json` (including `marketsWasmHash` / `mirrorWasmHash`, which the demo deploys from) and the README, and run `npm run demo` again for fresh evidence.
+- A deployed contract is immutable: after changing a contract, redeploy, update `deployments/testnet.json` (including `marketsWasmHash` / `mirrorWasmHash`, which the demo deploys from) and the README and `docs/details.md`, and run `npm run demo` again for fresh evidence.
 - Uploaded WASM expires on testnet. Extend it before a deadline: `stellar contract extend --wasm-hash <hash> --ledgers-to-extend 1000000 --source fxdev --network testnet`.
