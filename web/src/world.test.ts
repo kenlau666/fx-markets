@@ -13,7 +13,7 @@ const market = (more: Partial<Market>): Market => ({
 const quick = (closesIn: number, more: Partial<Market> = {}) =>
   market({ id: 9, closeAt: NOW + closesIn, settleAt: NOW + closesIn + 120, records: 1, minRecords: 1, ...more });
 const world = (markets: Market[], house: number[], more: Partial<World> = {}): World => ({
-  spots: { BRL: { rate: 5.65, at: NOW } }, copiedAt: NOW - 300, loadedAt: NOW, mine: [],
+  spots: { BRL: { rate: 5.65, at: NOW } }, copiedAt: NOW - 300, loadedAt: NOW, mine: [], ready: new Set(),
   markets: new Map(markets.map((m) => [m.id, m])), house: new Set(house), ...more,
 });
 const ids = (markets: Market[]) => markets.map((m) => m.id);
@@ -41,6 +41,8 @@ test("no quick market is offered while the keeper is behind", () => {
   assert.equal(keeperOnTime(world([late], [8])), false);
   assert.equal(keeperOnTime(world([late], [])), true); // not the keeper's to answer for
   assert.equal(quickMarket(world([late, quick(300)], [8, 9]), NOW), undefined);
+  const priceless = quick(-3600, { id: 8 }); // one missing price holds a market up for hours, but not the next
+  assert.equal(quickMarket(world([priceless, quick(300)], [8, 9]), NOW)?.id, 9);
 });
 
 test("the app refreshes faster when something is about to happen", () => {

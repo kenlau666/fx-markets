@@ -16,6 +16,8 @@ export interface World {
   markets: Map<number, Market>;
   /** Unsettled markets with our keeper's money in them. Anyone can create a market, so this tells ours apart. */
   house: Set<number>;
+  /** Markets that the contract would settle now, because they are due and it has every price it needs. */
+  ready: Set<number>;
   /** This account's bets, newest first. */
   mine: Bet[];
   loadedAt: number;
@@ -50,13 +52,16 @@ export const closedMarkets = (w: World, now: number): Market[] =>
 /** Prices are normally on testnet within ten minutes of the time they are for. */
 const PRICES_LATE = 15 * 60;
 const SETTLING_LATE = 5 * 60;
+/** After this, a quick market lacks its price for good, which says nothing about the next one. */
+const GIVEN_UP = 30 * 60;
 const QUICK_MIN_LEFT = 45; // too little time to choose and seal
 
 /** Is the keeper doing its jobs on time? If not, a quick market wouldn't be quick. */
 export function keeperOnTime(w: World): boolean {
-  const overdue = [...w.markets.values()].some(
-    (m) => isQuick(m) && w.house.has(m.id) && w.loadedAt > m.settleAt + SETTLE_DELAY + SETTLING_LATE,
-  );
+  const overdue = [...w.markets.values()].some((m) => {
+    const late = w.loadedAt - m.settleAt - SETTLE_DELAY;
+    return isQuick(m) && w.house.has(m.id) && late > SETTLING_LATE && late < GIVEN_UP;
+  });
   return w.loadedAt - w.copiedAt < PRICES_LATE && !overdue;
 }
 

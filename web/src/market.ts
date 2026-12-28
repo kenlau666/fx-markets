@@ -1,6 +1,7 @@
 // Everything the app shows, loaded from the chain in a few requests.
 import {
-  type Market, RECENT_MARKETS, TESTNET, assetScVal, loadBets, loadMarketBets, loadMarkets, loadUserBets, read, toRate,
+  type Market, RECENT_MARKETS, SETTLE_DELAY, TESTNET, assetScVal, loadBets, loadMarketBets, loadMarkets, loadUserBets, read,
+  toRate, u64,
 } from "@fx-markets/client";
 import { CURRENCIES, KEEPER, MARKETS, MIRROR } from "./config";
 import type { History } from "./rates";
@@ -32,17 +33,26 @@ export async function loadWorld(me: string | null): Promise<World> {
     if (over) final.set(m.id, m);
   }
   const markets = [...final.values(), ...changing.filter((m) => !final.has(m.id))].filter((m) => m.currency in CURRENCIES);
-  await findHouseMoney(markets.filter((m) => m.outcome === "Pending" && m.bets > 0));
+  const pending = markets.filter((m) => m.outcome === "Pending" && m.bets > 0);
+  const due = pending.filter((m) => loadedAt >= m.settleAt + SETTLE_DELAY);
+  const [ready] = await Promise.all([
+    Promise.all(due.map(wouldSettle)).then((yes) => due.filter((_, i) => yes[i])),
+    findHouseMoney(pending),
+  ]);
 
   return {
     spots,
     copiedAt: Math.max(0, ...Object.values(spots).map((s) => s.at)),
     markets: new Map(markets.map((m) => [m.id, m])),
     house: new Set(markets.filter((m) => m.outcome === "Pending" && house.has(m.id)).map((m) => m.id)),
+    ready: new Set(ready.map((m) => m.id)),
     mine: mine.reverse(),
     loadedAt,
   };
 }
+
+/** Only a trial run can tell: any one price in the window may be missing. */
+const wouldSettle = (m: Market) => read(TESTNET, MARKETS, "settle", u64(m.id)).then(() => true, () => false);
 
 async function findHouseMoney(pending: Market[]) {
   const refs = pending

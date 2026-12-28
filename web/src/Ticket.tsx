@@ -3,7 +3,6 @@ import {
 } from "@fx-markets/client";
 import { useEffect, useState } from "react";
 import type { ViewProps } from "./App";
-import { canSettle } from "./bet-state";
 import { FEE_BPS, MARKETS, MIN_STAKE } from "./config";
 import { explain } from "./errors";
 import { clock, dayTime, dollars, rate } from "./format";
@@ -20,18 +19,9 @@ const RECHECK_MS = 5_000;
 type Props = Omit<ViewProps, "history" | "activity"> & { market: Market; bets: ShownBet[] };
 
 export function Ticket(props: Props) {
-  return props.now < props.market.closeAt ? <BetTicket {...props} /> : <ClosedTicket {...props} />;
-}
-
-/** On a phone this is docked to the bottom, and unfolds once a side is picked. */
-function BetTicket({ market: m, world, account, balance, busy, act, openAccount, refresh }: Props) {
-  const [side, setSide] = useState<Side | null>(null);
-  const [stake, setStake] = useState("10");
+  const { market: m, world, now, refresh } = props;
+  // Kept here, so that a bet on its way isn't forgotten when betting closes.
   const [sealing, setSealing] = useState<Sealing | null>(null);
-  const strike = rate(toRate(m.strike));
-  const amount = BigInt(Math.round((Number(stake) || 0) * 100)) * (UNIT / 100n);
-  const mine = world.mine.filter((b) => b.marketId === m.id);
-  const problem = side ? stakeProblem(amount, MIN_STAKE, balance) : "Pick a side";
   const state = sealing && sealingState(sealing, world.mine);
 
   // The network may have taken the bet without telling us. The chain will.
@@ -40,6 +30,25 @@ function BetTicket({ market: m, world, account, balance, busy, act, openAccount,
     const timer = setInterval(refresh, RECHECK_MS);
     return () => clearInterval(timer);
   }, [state, refresh]);
+
+  return (
+    <>
+      {now < m.closeAt ? <BetTicket {...props} setSealing={setSealing} /> : <ClosedTicket {...props} />}
+      {sealing && <SealDialog sealing={sealing} mine={world.mine} onClose={() => setSealing(null)} />}
+    </>
+  );
+}
+
+/** On a phone this is docked to the bottom, and unfolds once a side is picked. */
+function BetTicket({ market: m, world, account, balance, busy, act, openAccount, setSealing }: Props & {
+  setSealing: React.Dispatch<React.SetStateAction<Sealing | null>>;
+}) {
+  const [side, setSide] = useState<Side | null>(null);
+  const [stake, setStake] = useState("10");
+  const strike = rate(toRate(m.strike));
+  const amount = BigInt(Math.round((Number(stake) || 0) * 100)) * (UNIT / 100n);
+  const mine = world.mine.filter((b) => b.marketId === m.id);
+  const problem = side ? stakeProblem(amount, MIN_STAKE, balance) : "Pick a side";
 
   const bet = async () => {
     if (!account || !side) return;
@@ -114,7 +123,6 @@ function BetTicket({ market: m, world, account, balance, busy, act, openAccount,
           })}
         </ul>
       )}
-      {sealing && <SealDialog sealing={sealing} mine={world.mine} onClose={() => setSealing(null)} />}
     </section>
   );
 }
@@ -125,7 +133,7 @@ function ClosedTicket({ market: m, world, bets, account, busy, now, act }: Props
   const picksOut = now >= m.closeAt + SEAL_MARGIN;
   const due = now >= m.settleAt + SETTLE_DELAY;
   const settled = m.outcome !== "Pending";
-  const settleable = canSettle(m, world.copiedAt, now);
+  const settleable = due && !settled && world.ready.has(m.id);
   const refundAt = m.settleAt + VOID_AFTER;
 
   const record = () =>

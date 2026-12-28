@@ -20,6 +20,7 @@ export function explain(e: unknown): string {
   const known = MARKET_ERRORS[code];
   if (known) return known;
   if (e instanceof TxError) {
+    if (text.includes("txTooLate")) return "Stellar says this arrived too late. Check that your device's clock is right, then try again.";
     return e.outcome === "unknown"
       ? "Stellar hasn't answered, so this may or may not have gone through."
       : "The network was too busy to take it. Nothing was taken from your account, so you can try again.";

@@ -13,7 +13,7 @@ import { rememberedPick } from "./picks";
 export function MyBets({ world, account, busy, now, act, openAccount }: ViewProps) {
   const rows = world.mine.flatMap((bet) => {
     const market = world.markets.get(bet.marketId);
-    return market ? [{ bet, market, state: betState(market, bet, now, FEE_BPS, world.copiedAt) }] : [];
+    return market ? [{ bet, market, state: betState(market, bet, now, FEE_BPS, world.ready.has(market.id)) }] : [];
   });
   const sealed = rows.filter((r) => r.state.step === "sealed");
   const playing = rows.filter((r) => r.market.outcome === "Pending").reduce((n, r) => n + r.bet.stake, 0n);
