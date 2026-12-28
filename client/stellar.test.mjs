@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { TxError, isTemporary, sendAndWait, withRetries } from "./index.mjs";
+import { CHANGED_NOTHING, NEVER_RAN, TxError, isTemporary, sendAgain, sendAndWait, withRetries } from "./index.mjs";
 
 const wait = async () => {};
 const busy = { code: -32004, message: "preflight queue full; retry later" };
@@ -61,9 +61,14 @@ test("a transaction the network refused is offered again", async () => {
 });
 
 test("a transaction that may have arrived is looked for, never sent again", async () => {
-  const server = fakeServer([new TypeError("fetch failed")], [{ status: "NOT_FOUND" }, new TypeError("fetch failed"), { status: "SUCCESS" }]);
-  await sendAndWait(server, tx(), "bet", wait);
-  assert.equal(server.sent, 1);
+  const lookups = () => [{ status: "NOT_FOUND" }, new TypeError("fetch failed"), { status: "SUCCESS" }];
+  const timedOut = { code: -32001, message: "request exceeded processing limit threshold" };
+  const internal = { code: -32603, message: "could not submit transaction to stellar-core" };
+  for (const answer of [new TypeError("fetch failed"), http(504), timedOut, internal]) {
+    const server = fakeServer([answer], lookups());
+    await sendAndWait(server, tx(), "bet", wait);
+    assert.equal(server.sent, 1);
+  }
 });
 
 test("failed, refused, expired and unknown are told apart", async () => {
@@ -77,4 +82,26 @@ test("failed, refused, expired and unknown are told apart", async () => {
   await assert.rejects(sendAndWait(fakeServer(pending, lookups), tx(), "bet", wait), outcome("expired"));
   assert.equal(lookups.length, 1);
   await assert.rejects(sendAndWait(fakeServer(pending, [http(503)]), tx(now - 61), "bet", wait), outcome("unknown"));
+});
+
+test("a transaction is made again only when the last one certainly didn't count", async () => {
+  /** How often is it sent, if the first try ends like this? @param {readonly any[]} after @param {Error} e */
+  const sent = async (after, e) => {
+    let calls = 0;
+    await sendAgain(async () => { if (++calls === 1) throw e; }, { after, tries: 3, pause: wait }).catch(() => {});
+    return calls;
+  };
+  const ended = (/** @type {any} */ o) => new TxError("", o, "");
+  for (const after of [NEVER_RAN, CHANGED_NOTHING]) {
+    assert.equal(await sent(after, ended("refused")), 2);
+    assert.equal(await sent(after, ended("expired")), 2);
+    assert.equal(await sent(after, ended("unknown")), 1);
+    assert.equal(await sent(after, new Error("bet: HostError")), 1);
+  }
+  assert.equal(await sent(NEVER_RAN, ended("failed")), 1);
+  assert.equal(await sent(CHANGED_NOTHING, ended("failed")), 2);
+  let calls = 0;
+  const always = async () => { calls++; throw ended("refused"); };
+  await assert.rejects(sendAgain(always, { after: NEVER_RAN, tries: 3, pause: wait }));
+  assert.equal(calls, 3);
 });

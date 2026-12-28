@@ -56,6 +56,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // The public RPC servers shed load now and then ("preflight queue full; retry later").
 const BUSY = -32004;
 const INTERNAL = -32603;
+const TIMED_OUT = -32001;
 
 /**
  * Might the same request work in a moment? True for a busy or failing server and for a
@@ -63,7 +64,7 @@ const INTERNAL = -32603;
  * @param {any} e
  */
 export function isTemporary(e) {
-  if (e?.code !== undefined && typeof e.code === "number") return e.code === BUSY || e.code === INTERNAL;
+  if (e?.code !== undefined && typeof e.code === "number") return [BUSY, INTERNAL, TIMED_OUT].includes(e.code);
   const status = e?.response?.status;
   return status === undefined || status === 408 || status === 429 || status >= 500;
 }
@@ -144,6 +145,32 @@ export class TxError extends Error {
     this.name = "TxError";
     this.outcome = outcome;
     this.hash = hash;
+  }
+}
+
+/** Outcomes after which the same transaction can safely be made again: it is in no ledger, for good. */
+export const NEVER_RAN = /** @type {const} */ (["refused", "expired"]);
+/** Outcomes after which nothing has changed on the chain, apart from a fee. */
+export const CHANGED_NOTHING = /** @type {const} */ ([...NEVER_RAN, "failed"]);
+
+/**
+ * Do something that sends a transaction, and do it again only after the given outcomes.
+ * Any other error is thrown at once: the transaction may have gone through.
+ * @template T
+ * @param {() => Promise<T>} fn
+ * @param {{ after: readonly TxError["outcome"][], tries: number, pause: (tries: number) => Promise<unknown>,
+ *   onRetry?: (e: TxError) => void }} opts `pause` gets the number of tries so far.
+ * @returns {Promise<T>}
+ */
+export async function sendAgain(fn, { after, tries, pause, onRetry }) {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (!(e instanceof TxError) || !after.includes(e.outcome) || i === tries) throw e;
+      onRetry?.(e);
+      await pause(i);
+    }
   }
 }
 
@@ -258,16 +285,10 @@ const INSTRUCTION_LEEWAY = 2_000_000;
  * @param {(simulated: any) => Spare<xdr.LedgerKey>} [spare] See `invokeWithSpare`.
  * @returns {Promise<{ hash: string, value: any }>}
  */
-export async function submit(net, keypair, op, label = "transaction", spare = undefined) {
-  for (let tries = 1; ; tries++) {
-    try {
-      return await submitOnce(net, keypair, op, label, spare);
-    } catch (e) {
-      const neverRan = e instanceof TxError && (e.outcome === "refused" || e.outcome === "expired");
-      if (!neverRan || tries === SUBMIT_TRIES) throw e;
-      await sleep(1000 * Math.random());
-    }
-  }
+export function submit(net, keypair, op, label = "transaction", spare = undefined) {
+  return sendAgain(() => submitOnce(net, keypair, op, label, spare), {
+    after: NEVER_RAN, tries: SUBMIT_TRIES, pause: () => sleep(1000 * Math.random()),
+  });
 }
 
 /**
@@ -324,11 +345,11 @@ export async function sendAndWait(server, tx, label, wait = sleep) {
       busy = sent.status === "TRY_AGAIN_LATER";
     } catch (e) {
       if (e instanceof TxError) throw e;
-      // An answer with an error code is a refusal. Without one, it may have been taken.
+      // Only a full queue means that it was certainly not taken. After any other temporary
+      // error, such as a timeout or a failure inside the server, it may have been.
+      if (!isTemporary(e)) throw e;
       const { code, response } = /** @type {any} */ (e);
-      const answered = typeof code === "number" || response?.status === 429;
-      if (answered && !isTemporary(e)) throw e;
-      busy = answered;
+      busy = code === BUSY || response?.status === 429;
     }
     if (!busy) break;
     if (clock() > expires) throw new TxError(`${label}: the network was too busy to take it (${hash})`, "refused", hash);

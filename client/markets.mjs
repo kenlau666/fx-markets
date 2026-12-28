@@ -1,10 +1,11 @@
 // The markets contract: encoding its arguments, reading its storage, working out payouts.
 import { xdr } from "@stellar/stellar-sdk";
-import { TESTNET, TxError, address, i128, invoke, invokeWithSpare, readEntries, symbol, u32, u64 } from "./stellar.mjs";
+import { CHANGED_NOTHING, TESTNET, address, i128, invoke, invokeWithSpare, readEntries, sendAgain, symbol, u32, u64 } from "./stellar.mjs";
 import { Buffer } from "buffer";
 import { openSeal, sealPick } from "./seal.mjs";
 
 /** @import { Side } from "./seal.mjs" */
+/** @import { TxError } from "./stellar.mjs" */
 /** @import { Keypair } from "@stellar/stellar-sdk" */
 
 /** Token units in 1 TUSD. */
@@ -199,15 +200,10 @@ export async function placeBet(contract, keypair, market, side, stake, on = {}) 
     keys: Array.from({ length: SPARE_SLOTS }, (_, i) => key("Bet", u64(market.id), u32(betId + 1 + i))),
     bytesEach: BET_BYTES,
   });
-  for (let tries = 1; ; tries++) {
-    try {
-      return await invokeWithSpare(TESTNET, contract, keypair, "bet", args, spareSlots);
-    } catch (e) {
-      if (!(e instanceof TxError) || e.outcome === "unknown" || tries === BET_TRIES) throw e;
-      on.onRetry?.(e);
-      await new Promise((r) => setTimeout(r, Math.random() * 4000 * tries)); // spread them out
-    }
-  }
+  return sendAgain(() => invokeWithSpare(TESTNET, contract, keypair, "bet", args, spareSlots), {
+    after: CHANGED_NOTHING, tries: BET_TRIES, onRetry: on.onRetry,
+    pause: (tries) => new Promise((r) => setTimeout(r, Math.random() * 4000 * tries)), // spread them out
+  });
 }
 
 /**
