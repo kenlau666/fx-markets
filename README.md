@@ -192,9 +192,9 @@ The mirror's read functions match Reflector v7 (`lastprice`, `price`, `prices`, 
 
 ## Who keeps it running
 
-A GitHub Actions job, [`keep.yml`](.github/workflows/keep.yml), copies prices, opens sealed picks, settles markets, pays winners and opens new markets. It makes a pass about once a minute for most of the six hours a job may last, and the next run waits in line to take over.
+A GitHub Actions job, [`keep.yml`](.github/workflows/keep.yml), copies prices, opens sealed picks, settles markets, pays winners and opens new markets. It makes a pass about once a minute for most of the six hours a job may last, and then starts the next run. If that fails, GitHub's schedule starts one.
 
-GitHub can still start a run late or not at all, and then:
+A gap is still possible, and then:
 - **Prices reach testnet late.** The app says so. Nobody can settle until every price a market needs is there, because only our relayer can write them. The next pass fetches what is missing from mainnet's 24-hour history, so the result is the same, only later.
 - **After six hours without them, stakes go back.** Anyone can then settle the market as a refund.
 - **Everything else can be done by anyone.** The app has buttons to record the open picks and to settle.
