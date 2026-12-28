@@ -9,7 +9,7 @@
 <p>
   <img src="docs/sealed.jpg" width="190" alt="Your pick is sealed: the app shows the encrypted text that everyone else sees">
   <img src="docs/opened.jpg" width="400" alt="After betting closes, the envelopes open and show how the pool split">
-  <img src="docs/won.jpg" width="250" alt="You won $4.90: the payout has already arrived">
+  <img src="docs/won.jpg" width="250" alt="You won $9.80: the payout has already arrived">
 </p>
 
 *The app on testnet: a market, a pick being sealed on a phone, the picks after betting closed, and a payout.*
