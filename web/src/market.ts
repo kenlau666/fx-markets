@@ -17,9 +17,10 @@ const house: HouseMoney = { markets: new Set(), read: new Map() };
 const findHouse = (some: Market[]) => findHouseMoney(some, house, KEEPER, (refs) => loadBets(MARKETS, refs));
 
 export async function loadWorld(me: string | null): Promise<World> {
-  const [count, spots, mine] = await Promise.all([
+  const spotsLoading = loadSpots();
+  spotsLoading.catch(() => {}); // reported below, where it is awaited
+  const [count, mine] = await Promise.all([
     read(TESTNET, MARKETS, "market_count").then(Number),
-    loadSpots(),
     me ? loadUserBets(MARKETS, me) : [],
   ]);
   const first = Math.max(0, count - RECENT_MARKETS);
@@ -35,7 +36,8 @@ export async function loadWorld(me: string | null): Promise<World> {
   const markets = [...final.values(), ...changing.filter((m) => !final.has(m.id))].filter((m) => m.currency in CURRENCIES);
   const pending = markets.filter((m) => m.outcome === "Pending" && m.bets > 0);
   const due = pending.filter((m) => loadedAt >= m.settleAt + SETTLE_DELAY);
-  const [ready] = await Promise.all([
+  const [spots, ready] = await Promise.all([
+    spotsLoading,
     Promise.all(due.map(wouldSettle)).then((yes) => due.filter((_, i) => yes[i])),
     findHouse(pending),
   ]);
