@@ -1,7 +1,7 @@
 // A throwaway testnet account that lives in this browser. Test money only: the key
 // is in localStorage, which would not be acceptable for an account holding real value.
 import {
-  TESTNET, address, invoke, read, rpcServer, sendAndWait,
+  INCLUSION_FEE, TESTNET, address, invoke, read, rpcServer, sendAndWait,
 } from "@fx-markets/client";
 import { Asset, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { FAUCET, TOKEN } from "./config";
@@ -79,7 +79,7 @@ async function exists(keypair: Keypair): Promise<boolean> {
 
 async function trustTestDollars(keypair: Keypair) {
   const source = await server.getAccount(keypair.publicKey());
-  const tx = new TransactionBuilder(source, { fee: "1000", networkPassphrase: TESTNET.passphrase })
+  const tx = new TransactionBuilder(source, { fee: INCLUSION_FEE, networkPassphrase: TESTNET.passphrase })
     .addOperation(Operation.changeTrust({ asset: new Asset(TOKEN.code, TOKEN.issuer) }))
     .setTimeout(60)
     .build();

@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { Address, Keypair, Operation, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import {
-  MAINNET, RESOLUTION, TESTNET, UNIT, assetScVal, i128, rpcServer, sendAndWait, submit, u32,
+  INCLUSION_FEE, MAINNET, RESOLUTION, TESTNET, UNIT, assetScVal, i128, rpcServer, sendAndWait, submit, u32,
 } from "./lib.mjs";
 
 const server = rpcServer(TESTNET);
@@ -24,7 +24,7 @@ export async function fund(kp) {
  */
 export async function onboard(kp, asset, issuer, amount) {
   const source = await server.getAccount(kp.publicKey());
-  const b = new TransactionBuilder(source, { fee: "1000", networkPassphrase: TESTNET.passphrase })
+  const b = new TransactionBuilder(source, { fee: INCLUSION_FEE, networkPassphrase: TESTNET.passphrase })
     .addOperation(Operation.changeTrust({ asset }));
   if (amount) {
     b.addOperation(Operation.payment({ source: issuer.publicKey(), destination: kp.publicKey(), asset, amount }));

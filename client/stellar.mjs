@@ -240,13 +240,17 @@ export function invokeWithSpare(net, contractId, keypair, method, args, spare) {
 
 /** The network drops a transaction it hasn't fitted in after about four ledgers (20 s). */
 const TX_SECONDS = 40;
+/** Most we offer to get into a busy ledger, in stroops (0.01 XLM). The network charges the going rate. */
+export const INCLUSION_FEE = "100000";
+const SUBMIT_TRIES = 3;
 /** Offered per spare slot, in stroops. Several times the going rate; what isn't used comes back. */
 const SPARE_SLOT_FEE = 5_000n;
 /** Extra instructions for a call that runs on a different state than it was simulated on. */
 const INSTRUCTION_LEEWAY = 2_000_000;
 
 /**
- * Sign and submit one Soroban operation (call, upload, deploy) and wait for it.
+ * Sign and submit one Soroban operation (call, upload, deploy) and wait for it. If it
+ * certainly never reached a ledger, it is built again and sent again.
  * @param {Network} net
  * @param {Keypair} keypair
  * @param {xdr.Operation} op
@@ -255,9 +259,28 @@ const INSTRUCTION_LEEWAY = 2_000_000;
  * @returns {Promise<{ hash: string, value: any }>}
  */
 export async function submit(net, keypair, op, label = "transaction", spare = undefined) {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await submitOnce(net, keypair, op, label, spare);
+    } catch (e) {
+      const neverRan = e instanceof TxError && (e.outcome === "refused" || e.outcome === "expired");
+      if (!neverRan || tries === SUBMIT_TRIES) throw e;
+      await sleep(1000 * Math.random());
+    }
+  }
+}
+
+/**
+ * @param {Network} net
+ * @param {Keypair} keypair
+ * @param {xdr.Operation} op
+ * @param {string} label
+ * @param {(simulated: any) => Spare<xdr.LedgerKey>} [spare]
+ */
+async function submitOnce(net, keypair, op, label, spare) {
   const server = rpcServer(net);
   const source = await server.getAccount(keypair.publicKey());
-  const tx = new TransactionBuilder(source, { fee: "1000", networkPassphrase: net.passphrase })
+  const tx = new TransactionBuilder(source, { fee: INCLUSION_FEE, networkPassphrase: net.passphrase })
     .addOperation(op)
     .setTimeout(TX_SECONDS)
     .build();
