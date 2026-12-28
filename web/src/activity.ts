@@ -1,6 +1,6 @@
 // What happened on the markets contract in the last few hours, from its events.
-import { TESTNET, type Side } from "@fx-markets/client";
-import { rpc, scValToNative } from "@stellar/stellar-sdk";
+import { TESTNET, type Side, rpcServer } from "@fx-markets/client";
+import { type rpc, scValToNative } from "@stellar/stellar-sdk";
 import { MARKETS } from "./config";
 
 export interface Activity {
@@ -18,7 +18,7 @@ const LEDGERS = 9_000; // about 12 hours; the RPC scans at most 10,000 at once
 const PAGE = 200;
 const MAX_PAGES = 5;
 const KINDS = ["bet_placed", "opened", "settled", "paid"];
-const server = new rpc.Server(TESTNET.rpcUrl);
+const server = rpcServer(TESTNET);
 
 /** Newest first. */
 export async function loadActivity(): Promise<Activity[]> {

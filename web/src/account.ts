@@ -1,14 +1,14 @@
 // A throwaway testnet account that lives in this browser. Test money only: the key
 // is in localStorage, which would not be acceptable for an account holding real value.
 import {
-  TESTNET, address, invoke, read, sendAndWait,
+  TESTNET, address, invoke, read, rpcServer, sendAndWait,
 } from "@fx-markets/client";
-import { Asset, Keypair, Operation, TransactionBuilder, rpc } from "@stellar/stellar-sdk";
+import { Asset, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { FAUCET, TOKEN } from "./config";
 import { errorText } from "./errors";
 
 const STORAGE_KEY = "fx-markets.testnet-account";
-const server = new rpc.Server(TESTNET.rpcUrl);
+const server = rpcServer(TESTNET);
 
 export function savedAccount(): Keypair | null {
   const secret = localStorage.getItem(STORAGE_KEY);

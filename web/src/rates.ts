@@ -1,7 +1,7 @@
 // The last 24 hours of FX prices, read straight from Reflector's storage on Stellar mainnet.
 // This is for show: markets settle on the copy of these prices on testnet (see README).
-import { MAINNET, RESOLUTION, read, toRate, u64 } from "@fx-markets/client";
-import { Address, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
+import { MAINNET, RESOLUTION, read, rpcServer, toRate, u64 } from "@fx-markets/client";
+import { Address, scValToNative, xdr } from "@stellar/stellar-sdk";
 import { CURRENCIES } from "./config";
 
 export interface Point {
@@ -13,7 +13,7 @@ export type History = Record<string, Point[]>;
 
 const PERIODS = (24 * 3600) / RESOLUTION;
 const PER_REQUEST = 200; // the RPC limit
-const server = new rpc.Server(MAINNET.rpcUrl);
+const server = rpcServer(MAINNET);
 
 let assets: string[] | undefined;
 /** Every price Reflector posted for one period, in the order of `assets`. */

@@ -17,18 +17,18 @@
 // Set CURRENCY=MXN (or NGN, INR, ...) to use another currency.
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { Address, Asset as ClassicAsset, Keypair, Operation, TransactionBuilder, rpc, xdr } from "@stellar/stellar-sdk";
+import { Address, Asset as ClassicAsset, Keypair, Operation, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import {
   MAINNET, RESOLUTION, SEAL_MARGIN, SETTLE_DELAY, TESTNET, UNIT,
   assetScVal, drandKey, fmtTime, i128, invoke, loadMarketBets, loadMarkets, marketParams, openBet,
-  payoutOf, placeBet, read, relayOnce, sealRound, submit, u32, u64,
+  payoutOf, placeBet, read, relayOnce, rpcServer, sealRound, sendAndWait, submit, u32, u64,
 } from "./lib.mjs";
 
 const dep = JSON.parse(readFileSync(new URL("../deployments/testnet.json", import.meta.url), "utf8"));
 const CURRENCY = process.env.CURRENCY ?? "BRL";
 const FEE_BPS = 200;
 const START = 100n * UNIT; // what each player begins with
-const server = new rpc.Server(TESTNET.rpcUrl);
+const server = rpcServer(TESTNET);
 const tty = process.stdout.isTTY;
 const bold = (s) => (tty ? `\x1b[1m${s}\x1b[0m` : s);
 const dim = (s) => (tty ? `\x1b[2m${s}\x1b[0m` : s);
@@ -230,9 +230,7 @@ async function onboard(kp, asset, issuer, amount) {
   }
   const tx = b.setTimeout(60).build();
   tx.sign(kp, ...(amount ? [issuer] : []));
-  const sent = await server.sendTransaction(tx);
-  const done = await server.pollTransaction(sent.hash, { attempts: 30 });
-  if (done.status !== "SUCCESS") throw new Error(`onboard ${short(kp)}: ${done.status}`);
+  await sendAndWait(server, tx, `onboard ${short(kp)}`);
 }
 
 /** The contract code must be on testnet. If it has expired, upload a local build. */

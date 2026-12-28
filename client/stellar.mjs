@@ -10,6 +10,7 @@ import {
   scValToNative,
   xdr,
 } from "@stellar/stellar-sdk";
+import { Buffer } from "buffer";
 
 // Undefined in a browser, where the defaults below apply.
 const env = typeof process === "undefined" ? {} : process.env;
@@ -49,6 +50,103 @@ export const assetScVal = (code) => xdr.ScVal.scvVec([symbol("Other"), symbol(co
 /** @param {number} ts Unix seconds. */
 export const fmtTime = (ts) => new Date(ts * 1000).toISOString().replace(".000Z", "Z");
 
+/** @param {number} ms */
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// The public RPC servers shed load now and then ("preflight queue full; retry later").
+const BUSY = -32004;
+const INTERNAL = -32603;
+
+/**
+ * Might the same request work in a moment? True for a busy or failing server and for a
+ * dropped connection; false for a request the server understood and refused.
+ * @param {any} e
+ */
+export function isTemporary(e) {
+  if (e?.code !== undefined && typeof e.code === "number") return e.code === BUSY || e.code === INTERNAL;
+  const status = e?.response?.status;
+  return status === undefined || status === 408 || status === 429 || status >= 500;
+}
+
+/**
+ * Try again while the failure is temporary, waiting about 0.5, 1, 2, 4 and 8 seconds.
+ * Only for requests that are safe to repeat.
+ * @template T
+ * @param {() => Promise<T>} fn
+ * @param {{ tries?: number, wait?: (ms: number) => Promise<unknown> }} [opts]
+ * @returns {Promise<T>}
+ */
+export async function withRetries(fn, { tries = 6, wait = sleep } = {}) {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (i >= tries || !isTemporary(e)) throw e;
+      await wait(500 * 2 ** (i - 1) * (0.5 + Math.random())); // spread out, so callers don't return together
+    }
+  }
+}
+
+/** The SDK's RPC client, except that it retries every request but `sendTransaction`. */
+class PatientServer extends rpc.Server {
+  /** @param {string} url */
+  constructor(url) {
+    super(url, { timeout: 30_000 });
+    const { httpClient } = this;
+    const post = httpClient.post.bind(httpClient);
+    httpClient.post = /** @type {typeof httpClient.post} */ (async (address, body, config) => {
+      const ask = async () => {
+        const answer = await post(address, body, config);
+        const error = /** @type {any} */ (answer.data)?.error;
+        // The SDK would throw this as a plain object, which prints as [object Object].
+        if (error) throw Object.assign(new Error(error.message), { code: error.code });
+        return answer;
+      };
+      return body?.method === "sendTransaction" ? ask() : withRetries(ask);
+    });
+  }
+
+  /** The SDK's version reports every failure as "Account not found". @param {string} id */
+  async getAccount(id) {
+    const { entries } = await this.getLedgerEntries(
+      xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(id).xdrPublicKey() })),
+    );
+    const entry = entries[0]?.val;
+    if (entry?.type !== "account") throw new Error(`Account not found: ${id}`);
+    return new Account(id, entry.value.seqNum.toString());
+  }
+}
+
+/** @type {Map<string, PatientServer>} */
+const servers = new Map();
+/** The RPC client for a network. @param {{ rpcUrl: string }} net @returns {rpc.Server} */
+export function rpcServer({ rpcUrl }) {
+  let server = servers.get(rpcUrl);
+  if (!server) servers.set(rpcUrl, (server = new PatientServer(rpcUrl)));
+  return server;
+}
+
+/**
+ * A transaction that didn't succeed. What to do next depends on the outcome:
+ * - "refused": the network didn't take it, so nothing happened.
+ * - "failed": it ran in a ledger and was undone.
+ * - "expired": its time ran out and it is in no ledger, so it never will be.
+ * - "unknown": it may have gone through. Look at the chain before trying again.
+ */
+export class TxError extends Error {
+  /**
+   * @param {string} message
+   * @param {"refused" | "failed" | "expired" | "unknown"} outcome
+   * @param {string} hash
+   */
+  constructor(message, outcome, hash) {
+    super(message);
+    this.name = "TxError";
+    this.outcome = outcome;
+    this.hash = hash;
+  }
+}
+
 /**
  * Read-only contract call through simulation. Nothing is signed or sent.
  * @param {Network} net
@@ -58,14 +156,13 @@ export const fmtTime = (ts) => new Date(ts * 1000).toISOString().replace(".000Z"
  * @returns {Promise<any>}
  */
 export async function read(net, contractId, method, ...args) {
-  const server = new rpc.Server(net.rpcUrl);
   // Any well-formed account works as the source of a simulation.
   const source = new Account(Keypair.random().publicKey(), "0");
   const tx = new TransactionBuilder(source, { fee: "100", networkPassphrase: net.passphrase })
     .addOperation(new Contract(contractId).call(method, ...args))
     .setTimeout(30)
     .build();
-  const sim = await server.simulateTransaction(tx);
+  const sim = await rpcServer(net).simulateTransaction(tx);
   if (rpc.Api.isSimulationError(sim)) throw new Error(`${method}: ${sim.error}`);
   return sim.result ? scValToNative(sim.result.retval) : undefined;
 }
@@ -79,26 +176,30 @@ export async function read(net, contractId, method, ...args) {
  * @returns {Promise<any[]>}
  */
 export async function readEntries(net, contractId, keys) {
-  const server = new rpc.Server(net.rpcUrl);
-  const ledgerKeys = keys.map((key) =>
-    xdr.LedgerKey.contractData(
-      new xdr.LedgerKeyContractData({
-        contract: new Address(contractId).toScAddress(),
-        key,
-        durability: xdr.ContractDataDurability.persistent,
-      }),
-    ),
-  );
+  const ledgerKeys = keys.map((key) => entryKey(contractId, key));
   const found = new Map();
   const PER_REQUEST = 200; // the RPC limit
+  const requests = [];
   for (let i = 0; i < ledgerKeys.length; i += PER_REQUEST) {
-    const { entries } = await server.getLedgerEntries(...ledgerKeys.slice(i, i + PER_REQUEST));
+    requests.push(rpcServer(net).getLedgerEntries(...ledgerKeys.slice(i, i + PER_REQUEST)));
+  }
+  for (const { entries } of await Promise.all(requests)) {
     for (const e of entries) {
       if (e.val.type === "contractData") found.set(e.key.toXDR("base64"), scValToNative(e.val.contractData.val));
     }
   }
   return ledgerKeys.map((k) => found.get(k.toXDR("base64")));
 }
+
+/** @param {string} contractId @param {xdr.ScVal} key */
+const entryKey = (contractId, key) =>
+  xdr.LedgerKey.contractData(
+    new xdr.LedgerKeyContractData({
+      contract: new Address(contractId).toScAddress(),
+      key,
+      durability: xdr.ContractDataDurability.persistent,
+    }),
+  );
 
 /**
  * Sign and submit a contract call, then wait for the result.
@@ -113,38 +214,102 @@ export function invoke(net, contractId, keypair, method, ...args) {
 }
 
 /**
+ * `invoke`, for a call whose storage slots depend on what lands before it. A transaction
+ * names the storage it may write in advance, so name more of it than the simulation did.
+ * @param {Network} net
+ * @param {string} contractId
+ * @param {Keypair} keypair
+ * @param {string} method
+ * @param {xdr.ScVal[]} args
+ * @param {(simulated: any) => xdr.ScVal[]} spare Extra keys, given the simulation's result.
+ */
+export function invokeWithSpare(net, contractId, keypair, method, args, spare) {
+  return submit(net, keypair, new Contract(contractId).call(method, ...args), method, (simulated) =>
+    spare(simulated).map((key) => entryKey(contractId, key)));
+}
+
+const TX_SECONDS = 60;
+/** Offered per spare slot, in stroops. Several times the going rate; what isn't used comes back. */
+const SPARE_SLOT_FEE = 5_000n;
+/** Extra instructions for a call that runs on a different state than it was simulated on. */
+const INSTRUCTION_LEEWAY = 2_000_000;
+
+/**
  * Sign and submit one Soroban operation (call, upload, deploy) and wait for it.
  * @param {Network} net
  * @param {Keypair} keypair
  * @param {xdr.Operation} op
  * @param {string} [label] Named in errors.
+ * @param {(simulated: any) => xdr.LedgerKey[]} [spare] See `invokeWithSpare`.
  * @returns {Promise<{ hash: string, value: any }>}
  */
-export async function submit(net, keypair, op, label = "transaction") {
-  const server = new rpc.Server(net.rpcUrl);
+export async function submit(net, keypair, op, label = "transaction", spare = undefined) {
+  const server = rpcServer(net);
   const source = await server.getAccount(keypair.publicKey());
   const tx = new TransactionBuilder(source, { fee: "1000", networkPassphrase: net.passphrase })
     .addOperation(op)
-    .setTimeout(60)
+    .setTimeout(TX_SECONDS)
     .build();
-  const prepared = await server.prepareTransaction(tx);
+  const sim = await server.simulateTransaction(tx, spare && { cpuInstructions: INSTRUCTION_LEEWAY });
+  if (rpc.Api.isSimulationError(sim)) throw new Error(`${label}: ${sim.error}`);
+  if (spare) {
+    const keys = spare(sim.result && scValToNative(sim.result.retval));
+    const { resourceFee } = sim.transactionData.build();
+    sim.transactionData
+      .appendFootprint([], keys)
+      .setResourceFee((resourceFee + BigInt(keys.length) * SPARE_SLOT_FEE).toString());
+  }
+  const prepared = rpc.assembleTransaction(tx, sim).build();
   prepared.sign(keypair);
   const { hash, returnValue } = await sendAndWait(server, prepared, label);
   return { hash, value: returnValue ? scValToNative(returnValue) : undefined };
 }
 
 /**
- * Submit a signed transaction and wait until it is in a ledger.
+ * Submit a signed transaction and wait until its fate is certain: it is in a ledger, or its
+ * time limit has passed without it. It is offered again only if the network refused it.
  * @param {rpc.Server} server
- * @param {import("@stellar/stellar-sdk").Transaction | import("@stellar/stellar-sdk").FeeBumpTransaction} tx
+ * @param {import("@stellar/stellar-sdk").Transaction} tx Needs a time limit.
  * @param {string} label Named in errors.
+ * @param {(ms: number) => Promise<unknown>} [wait]
  */
-export async function sendAndWait(server, tx, label) {
-  const sent = await server.sendTransaction(tx);
-  if (sent.status === "ERROR") {
-    throw new Error(`${label}: send failed ${JSON.stringify(sent.errorResult ?? sent)}`);
+export async function sendAndWait(server, tx, label, wait = sleep) {
+  const hash = Buffer.from(tx.hash()).toString("hex");
+  const expires = Number(tx.timeBounds?.maxTime);
+  if (!expires) throw new Error(`${label}: a transaction needs a time limit`);
+  const clock = () => Date.now() / 1000;
+
+  for (;;) {
+    let busy;
+    try {
+      const sent = await server.sendTransaction(tx);
+      if (sent.status === "ERROR") {
+        throw new TxError(`${label}: refused, ${sent.errorResult?.result.type ?? "no reason given"} (${hash})`, "refused", hash);
+      }
+      busy = sent.status === "TRY_AGAIN_LATER";
+    } catch (e) {
+      if (e instanceof TxError) throw e;
+      // An answer with an error code is a refusal. Without one, it may have been taken.
+      const { code, response } = /** @type {any} */ (e);
+      const answered = typeof code === "number" || response?.status === 429;
+      if (answered && !isTemporary(e)) throw e;
+      busy = answered;
+    }
+    if (!busy) break;
+    if (clock() > expires) throw new TxError(`${label}: the network was too busy to take it (${hash})`, "refused", hash);
+    await wait(1000 + 2000 * Math.random());
   }
-  const done = await server.pollTransaction(sent.hash, { attempts: 30 });
-  if (done.status !== "SUCCESS") throw new Error(`${label}: ${done.status} (${sent.hash})`);
-  return { hash: sent.hash, returnValue: done.returnValue };
+
+  while (clock() < expires + TX_SECONDS) {
+    const found = await server.getTransaction(hash).catch(() => undefined);
+    if (found?.status === "SUCCESS") return { hash, returnValue: found.returnValue };
+    if (found?.status === "FAILED") {
+      throw new TxError(`${label}: FAILED, ${found.resultXdr.result.type} (${hash})`, "failed", hash);
+    }
+    if (found && Number(found.latestLedgerCloseTime) > expires) {
+      throw new TxError(`${label}: expired before it reached a ledger (${hash})`, "expired", hash);
+    }
+    await wait(1000);
+  }
+  throw new TxError(`${label}: no answer from the network, so it may have gone through (${hash})`, "unknown", hash);
 }

@@ -18,21 +18,8 @@ export async function mirrorAssets(mirror = TESTNET.mirror) {
 
 /** Last N mainnet Reflector records for one asset, newest first ([] if none). */
 export async function mainnetPrices(code, records) {
-  const out = await withRetries(() =>
-    read(MAINNET, MAINNET.oracle, "prices", assetScVal(code), u32(records)));
+  const out = await read(MAINNET, MAINNET.oracle, "prices", assetScVal(code), u32(records));
   return (out ?? []).map((p) => ({ price: BigInt(p.price), timestamp: Number(p.timestamp) }));
-}
-
-/** The public mainnet RPC sheds load now and then, and a skipped price can't be added later. */
-async function withRetries(fn, tries = 3) {
-  for (let i = 1; ; i++) {
-    try {
-      return await fn();
-    } catch (e) {
-      if (i >= tries) throw e;
-      await new Promise((r) => setTimeout(r, 1500 * i));
-    }
-  }
 }
 
 /**
@@ -72,7 +59,7 @@ export async function relayOnce({
   for (const ts of periods) if (ts > last && !byTs.has(ts)) byTs.set(ts, new Map());
   const gaps = [...byTs].flatMap(([ts, prices]) => allCodes.filter((c) => !prices.has(c)).map((code) => ({ ts, code })));
   for (const { ts, code } of gaps) {
-    const p = await withRetries(() => read(MAINNET, MAINNET.oracle, "price", assetScVal(code), u64(ts)));
+    const p = await read(MAINNET, MAINNET.oracle, "price", assetScVal(code), u64(ts));
     if (p && Number(p.timestamp) === ts) byTs.get(ts).set(code, BigInt(p.price));
   }
 
