@@ -206,7 +206,8 @@ export function App() {
       <TopBar page={page}>
         {account ? (
           <button className="quiet wallet" aria-label="Your wallet" onClick={() => setWalletDialog("account")}>
-            {balance !== undefined && <strong>{dollars(balance ?? 0n)}</strong>} {shorten(account.publicKey())}
+            {balance !== undefined && <strong>{dollars(balance ?? 0n)}</strong>}{" "}
+            <span className={balance === undefined ? undefined : "wide"}>{shorten(account.publicKey())}</span>
           </button>
         ) : (
           <button className="quiet" disabled={busy !== null} onClick={connect}>Connect wallet</button>
