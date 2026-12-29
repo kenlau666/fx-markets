@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Account, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
-import { CHANGED_NOTHING, NEVER_RAN, TESTNET, TxError, isTemporary, sendAgain, sendAndWait, signedBy, withRetries } from "./index.mjs";
+import { CHANGED_NOTHING, NEVER_RAN, TESTNET, TxError, WALLET_TX_SECONDS, isTemporary, rpcServer, sendAgain, sendAndWait, signedBy, submit, withRetries } from "./index.mjs";
 
 const wait = async () => {};
 const busy = { code: -32004, message: "preflight queue full; retry later" };
@@ -139,4 +139,24 @@ test("a wallet that says no stops the transaction, with its own error", async ()
     .addOperation(Operation.bumpSequence({ bumpTo: "5" })).setTimeout(60).build();
   const no = new Error("declined");
   await assert.rejects(signedBy(TESTNET, tx, { publicKey: () => key.publicKey(), signTransaction: async () => { throw no; } }), (e) => e === no);
+});
+
+test("a person gets minutes to approve in a wallet, and a key signs at once", async () => {
+  const net = { rpcUrl: "https://rpc.invalid", passphrase: TESTNET.passphrase };
+  const key = Keypair.random();
+  const wallet = { publicKey: () => key.publicKey(), signTransaction: async () => assert.fail("asked before it was simulated") };
+  /** @type {number[]} */
+  const seconds = [];
+  Object.assign(rpcServer(net), {
+    getAccount: async () => new Account(key.publicKey(), "1"),
+    simulateTransaction: async (/** @type {any} */ sent) => {
+      seconds.push(Number(sent.timeBounds.maxTime) - Math.floor(Date.now() / 1000));
+      return { error: "stop here" };
+    },
+  });
+  for (const signer of [key, wallet]) {
+    await assert.rejects(submit(net, signer, Operation.bumpSequence({ bumpTo: "5" }), "bet"), /bet: stop here/);
+  }
+  assert.ok(seconds[0] <= 60, `a key had ${seconds[0]} s`);
+  assert.ok(seconds[1] >= 120 && seconds[1] <= WALLET_TX_SECONDS, `a wallet had ${seconds[1]} s`);
 });

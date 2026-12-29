@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import type { ViewProps } from "./App";
 import { accountUrl } from "./config";
 import { dollars } from "./format";
+import { onPhone } from "./PhoneNotice";
 import { shorten } from "./Pool";
 
 const VARIAL = "https://varialwallet.com";
@@ -15,7 +16,16 @@ export function WalletDialog({ show, account, balance, busy, connect, disconnect
   const id = account?.publicKey();
   return (
     <dialog ref={dialog} className="moment" aria-labelledby="wallet-title" onClose={onClose}>
-      {show === "missing" && (
+      {show === "missing" && onPhone() && (
+        <>
+          <h2 id="wallet-title">Bet from a computer</h2>
+          <p>Bets are signed in the Varial browser extension, and phone browsers can't run it. Varial's own phone app doesn't connect to this site yet. Open this page in Chrome or Firefox on a computer to bet.</p>
+          <div className="moment-actions">
+            <a className="button primary" href="#video" onClick={onClose}>Watch a round</a>
+          </div>
+        </>
+      )}
+      {show === "missing" && !onPhone() && (
         <>
           <h2 id="wallet-title">Get the Varial wallet</h2>
           <p>Varial, called Freighter until October 2026, is a Stellar wallet for browsers on a computer. You can watch the markets without it, but betting needs it.</p>

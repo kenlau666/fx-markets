@@ -26,6 +26,7 @@ export function SealDialog({ sealing, market: m, mine, now, onClose }: {
   const dialog = useRef<HTMLDialogElement>(null);
   const [ciphertext, setCiphertext] = useState("");
   const pending = state === "sending";
+  const late = pending && !approved && now >= m.closeAt; // the contract would refuse it
   const stage = placed ? pickStage(m, now) : "sealed";
 
   // Until the bet itself has loaded, all that is known of it is that it is on the chain.
@@ -65,6 +66,7 @@ export function SealDialog({ sealing, market: m, mine, now, onClose }: {
                 ? `Everyone can now see that you picked ${wordFor(side)}. The market settles after ${dayTime(m.settleAt + SETTLE_DELAY)}, and winners are paid without coming back.`
                 : resultOf(m, side, stake, now),
             }[stage]
+              : late ? "Betting closed before you approved this. Say no in Varial: it can't go in any more, and your money stays where it is."
               : approved ? `Approved. Sending the envelope and ${dollars(stake)} to Stellar…`
                 : `Your pick is locked on this device. Now approve the bet in Varial. It gets ${dollars(stake)} and the sealed pick, never your side.`}
         </p>

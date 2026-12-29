@@ -2,9 +2,9 @@
 
 **Bet on a currency. Nobody sees your pick until betting closes.** fx-markets is a private prediction market on Stellar for emerging-market currencies. Picks are sealed with timelock encryption, open by themselves when betting closes, and settle on Reflector's FX oracle. Built for **Stellar Hacks: Full Orbit**.
 
-**Try it in your browser: [kenlau666.github.io/fx-markets](https://kenlau666.github.io/fx-markets/)**. It runs on Stellar testnet with test money. Anyone can look around; to bet, connect the [Varial](https://varialwallet.com) wallet (called Freighter until October 2026), set to Testnet.
+**Try it in your browser: [kenlau666.github.io/fx-markets](https://kenlau666.github.io/fx-markets/)**. It runs on Stellar testnet with test money. Anyone can look around; to bet, use a computer and connect the [Varial](https://varialwallet.com) wallet (called Freighter until October 2026), set to Testnet.
 
-**Watch the idea in a minute** (with sound). The round in it is a real one on testnet, with the waiting cut; the house and both players are ours, and [this is its settlement](https://stellar.expert/explorer/testnet/tx/95c6afd81a17e3273026fb3e21f3e96072e214a16d90d69a899c4ed95e2beff1).
+**Watch the idea in a minute** (with sound). The round in it is a real one on testnet, with the waiting cut; the house and both players are ours, and [this is its settlement](https://stellar.expert/explorer/testnet/tx/95c6afd81a17e3273026fb3e21f3e96072e214a16d90d69a899c4ed95e2beff1). It was filmed before betting moved to the player's own wallet, so it doesn't show the approval step.
 
 [![Play the video: a crowd of eyeballs copying someone's public bet](docs/video.jpg)](https://kenlau666.github.io/fx-markets/#video)
 

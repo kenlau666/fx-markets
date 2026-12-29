@@ -27,7 +27,7 @@ cargo test                        # all contract tests
 cargo clippy --all-targets        # must report no warnings
 stellar contract build            # WASM in target/wasm32v1-none/release/
 npm ci                            # one lockfile, at the root
-npm test                          # client, scripts and web unit tests
+npm test                          # client, scripts and web; web/src/testing/page.ts runs the app's own screens on jsdom, with a stand-in for Varial
 npm run build -w web              # type-checks, then builds to web/dist
 ```
 

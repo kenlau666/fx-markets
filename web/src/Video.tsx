@@ -11,7 +11,7 @@ export function Video() {
         <track kind="captions" srcLang="en" label="English" src={file("film.vtt")} />
       </video>
       <p>
-        The round in the film is a real one, played on Stellar testnet with test money, with the waiting cut. The house and both players are ours.
+        The round in the film is a real one, played on Stellar testnet with test money, with the waiting cut. The house and both players are ours. It was filmed before betting moved to your own wallet: now you also approve each bet in Varial, and winnings go to that wallet.
       </p>
       <a className="button primary" href="#">Go to the markets</a>
     </section>
