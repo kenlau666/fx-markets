@@ -1,17 +1,19 @@
-import { type Bet, type Market, SEAL_MARGIN, pairOf, payoutOf, placeOf, settleRate, strikeRate } from "@fx-markets/client";
+import { type Bet, type Market, SEAL_MARGIN, pairOf, placeOf } from "@fx-markets/client";
 import { useEffect, useRef } from "react";
 import { announce } from "./Announcer";
 import { say } from "./audio";
 import { FEE_BPS } from "./config";
-import { dollars, rate } from "./format";
+import { clock, dollars, rate } from "./format";
 import { setIntensity } from "./music";
 import { sfx } from "./sfx";
+import { endedOf, labelOf, lineOf, netOf } from "./words";
 
 /** Call out what happens on this market while you watch. Nothing that was already over when you came. */
 export function useMoments(m: Market, now: number, mine: Bet[]) {
   const left = m.closeAt - now;
   const closed = left <= 0;
-  const before = useRef({ left, closed, outcome: m.outcome });
+  const line = lineOf(m);
+  const before = useRef({ left, closed, line, outcome: m.outcome });
 
   useEffect(() => {
     if (before.current.left > 60 && left <= 60 && left > 10) {
@@ -35,22 +37,29 @@ export function useMoments(m: Market, now: number, mine: Bet[]) {
   }, [closed]);
 
   useEffect(() => {
+    const had = before.current.line;
+    before.current.line = line;
+    if (line === null || had !== null || m.outcome !== "Pending") return;
+    announce(`It starts at ${rate(line)}`, { sub: `Up or down from there at ${clock(m.settleAt)} UTC` });
+    sfx.arrive();
+  }, [line]);
+
+  useEffect(() => {
     if (m.outcome === before.current.outcome) return;
     before.current.outcome = m.outcome;
     if (m.outcome === "Pending") return;
-    const price = m.settlePrice > 0n ? `${pairOf(m.currency)} ended at ${rate(settleRate(m), strikeRate(m))}` : "No price came";
+    const price = endedOf(m, pairOf(m.currency)) ?? "No price came";
     if (m.outcome === "Void") {
       announce("Stakes go back", { sub: price });
       sfx.settled();
       return;
     }
     const place = placeOf(m.outcome, m.currency);
-    const text = place === "above" ? "Above wins" : "Below wins";
-    // What your picks here get, if this browser or the chain knows them all.
-    const picks = mine.filter((b) => b.pick);
-    const lost = picks.length > 0 && picks.length === mine.length && picks.every((b) => payoutOf(m, b, FEE_BPS) === 0n);
-    const stakes = picks.reduce((n, b) => n + b.stake, 0n);
-    announce(text, { sub: lost ? `${price}. You lost ${dollars(stakes)}` : price, tone: place });
+    const text = `${labelOf(m, place)} wins`;
+    // What your picks here come to, if the chain has them all.
+    const net = netOf(m, mine, FEE_BPS) ?? 0n;
+    const lost = net < 0n;
+    announce(text, { sub: lost ? `${price}. You lost ${dollars(-net)}` : price, tone: place });
     say(`${text}!`);
     sfx.settled();
     if (lost) setTimeout(sfx.lose, 900);

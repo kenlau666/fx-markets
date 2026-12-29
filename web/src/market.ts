@@ -1,9 +1,8 @@
 // Everything the app shows, loaded from the chain in a few requests.
 import {
-  type Market, RECENT_MARKETS, SETTLE_DELAY, TESTNET, assetScVal, loadBets, loadMarketBets, loadMarkets, loadUserBets, read,
-  toRate, u64,
+  type Market, TESTNET, assetScVal, dueAt, read, toRate, u64,
 } from "@fx-markets/client";
-import { CURRENCIES, FEE_BPS, KEEPER, MARKETS, MIRROR } from "./config";
+import { CURRENCIES, FEE_BPS, KEEPER, MIRROR, chain, contractOf } from "./config";
 import { type HouseMoney, findHouseMoney } from "./house";
 import type { History } from "./rates";
 import { type TrackRecord, latestBets, trackRecord } from "./record";
@@ -14,28 +13,24 @@ export * from "./world";
 /** Markets that can't change any more, so they are loaded once. */
 const final = new Map<number, Market>();
 const house: HouseMoney = { markets: new Set(), read: new Map() };
-const findHouse = (some: Market[]) => findHouseMoney(some, house, KEEPER, (refs) => loadBets(MARKETS, refs));
+const findHouse = (some: Market[]) => findHouseMoney(some, house, KEEPER, chain.loadBets);
 
 export async function loadWorld(me: string | null): Promise<World> {
   const spotsLoading = loadSpots();
   spotsLoading.catch(() => {}); // reported below, where it is awaited
-  const [count, mine] = await Promise.all([
-    read(TESTNET, MARKETS, "market_count").then(Number),
-    me ? loadUserBets(MARKETS, me) : [],
-  ]);
-  const first = Math.max(0, count - RECENT_MARKETS);
-  const ids = new Set(Array.from({ length: count - first }, (_, i) => first + i));
+  const [recent, mine] = await Promise.all([chain.recentIds(), me ? chain.loadUserBets(me) : []]);
+  const ids = new Set(recent);
   for (const b of mine) ids.add(b.marketId); // old bets may be in older markets
   const loadedAt = Math.floor(Date.now() / 1000);
 
-  const changing = await loadMarkets(MARKETS, [...ids].filter((id) => !final.has(id)));
+  const changing = await chain.loadMarkets([...ids].filter((id) => !final.has(id)));
   for (const m of changing) {
     const over = m.bets === 0 ? loadedAt > m.closeAt + 60 : m.outcome !== "Pending" && m.opened === m.bets;
     if (over) final.set(m.id, m);
   }
   const markets = [...final.values(), ...changing.filter((m) => !final.has(m.id))].filter((m) => m.currency in CURRENCIES);
   const pending = markets.filter((m) => m.outcome === "Pending" && m.bets > 0);
-  const due = pending.filter((m) => loadedAt >= m.settleAt + SETTLE_DELAY);
+  const due = pending.filter((m) => loadedAt >= dueAt(m));
   const [spots, ready] = await Promise.all([
     spotsLoading,
     Promise.all(due.map(wouldSettle)).then((yes) => due.filter((_, i) => yes[i])),
@@ -54,7 +49,7 @@ export async function loadWorld(me: string | null): Promise<World> {
 }
 
 /** Only a trial run can tell: any one price in the window may be missing. */
-const wouldSettle = (m: Market) => read(TESTNET, MARKETS, "settle", u64(m.id)).then(() => true, () => false);
+const wouldSettle = (m: Market) => read(TESTNET, contractOf(m.id), "settle", u64(m.id)).then(() => true, () => false);
 
 /** Prefer mainnet's own price where it is newer than the copy on testnet. */
 export function withHistory(w: World, history: History): World {
@@ -77,16 +72,16 @@ export interface AccountRecord extends TrackRecord {
 /** Any account's track record. Loaded only when someone looks at it. */
 export async function loadRecord(user: string): Promise<AccountRecord> {
   // One more than it covers, to see whether there are any older ones.
-  const { bets, latest } = latestBets(await loadUserBets(MARKETS, user, RECORD_BETS + 1), RECORD_BETS);
+  const { bets, latest } = latestBets(await chain.loadUserBets(user, RECORD_BETS + 1), RECORD_BETS);
   const ids = [...new Set(bets.map((b) => b.marketId))];
   const markets = new Map(ids.flatMap((id) => (final.has(id) ? [[id, final.get(id)!]] : [])));
-  for (const m of await loadMarkets(MARKETS, ids.filter((id) => !markets.has(id)))) markets.set(m.id, m);
+  for (const m of await chain.loadMarkets(ids.filter((id) => !markets.has(id)))) markets.set(m.id, m);
   await findHouse([...markets.values()]);
   const now = Math.floor(Date.now() / 1000);
   return { ...trackRecord(bets, markets, (id) => house.markets.has(id), now, FEE_BPS), latest };
 }
 
-export const loadBetsIn = (m: Market) => loadMarketBets(MARKETS, m);
+export const loadBetsIn = chain.loadMarketBets;
 
 async function loadSpots(): Promise<Record<string, Spot>> {
   const spots = await Promise.all(

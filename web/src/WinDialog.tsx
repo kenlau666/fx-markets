@@ -1,21 +1,23 @@
-import { type Bet, type Market, pairOf, payoutOf, placeOf, settleRate, strikeRate } from "@fx-markets/client";
+import { type Side, pairOf, placeOf } from "@fx-markets/client";
 import { useEffect, useRef, useState } from "react";
 import { say } from "./audio";
-import { FEE_BPS, SYMBOLS } from "./config";
+import { SYMBOLS } from "./config";
 import { Envelope } from "./Envelope";
-import { dollars, rate } from "./format";
+import { dollars } from "./format";
+import type { Win } from "./picks";
 import { sfx } from "./sfx";
 import { ShareWin } from "./Share";
+import { endedOf, onBothSides } from "./words";
 
 const COINS = 26;
 const COUNT_MS = 1100;
 
-/** Shown once for each winning bet, after its money has arrived. */
-export function WinDialog({ bet, market: m, onClose }: { bet: Bet; market: Market; onClose: () => void }) {
+/** Shown once for each market won, after its money has arrived. */
+export function WinDialog({ market: m, bets, net, onClose }: Win & { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const amount = payoutOf(m, bet, FEE_BPS);
-  const winnings = amount - bet.stake;
-  const shown = useCountUp(winnings);
+  const stake = bets.reduce((n, b) => n + b.stake, 0n);
+  const right = bets.find((b) => b.pick === m.outcome)!;
+  const shown = useCountUp(net);
   useEffect(() => { dialog.current?.showModal(); sfx.win(); say("You win!"); }, []);
 
   return (
@@ -25,14 +27,14 @@ export function WinDialog({ bet, market: m, onClose }: { bet: Bet; market: Marke
           <span key={i} className="coin" style={coinPath(i)}>{SYMBOLS[m.currency]}</span>
         ))}
       </div>
-      <Envelope state="open" place={placeOf(bet.pick!, m.currency)} seed={bet.sealed} />
-      <h2 id="win-title">You won <span className="win-amount" aria-label={dollars(winnings)}>{dollars(shown)}</span></h2>
+      <Envelope state="open" place={placeOf(m.outcome as Side, m.currency)} seed={right.sealed} />
+      <h2 id="win-title">You won <span className="win-amount" aria-label={dollars(net)}>{dollars(shown)}</span></h2>
       <p>
-        {pairOf(m.currency)} ended at {rate(settleRate(m), strikeRate(m))}, {placeOf(bet.pick!, m.currency)} the line, as you said.
-        With your {dollars(bet.stake)} stake back, that's {dollars(amount)}, already in your account.
+        {endedOf(m, pairOf(m.currency))}{onBothSides(bets) ? `. You bet on both sides, and staked ${dollars(stake)} in all. ` : `, as you said. With your ${dollars(stake)} stake back, that's `}
+        {dollars(stake + net)}{onBothSides(bets) ? " came back, and is" : ","} already in your account.
       </p>
       <div className="moment-actions">
-        <ShareWin market={m} bet={bet} />
+        <ShareWin market={m} bets={bets} />
         <button className="primary" autoFocus onClick={() => dialog.current?.close()}>Done</button>
       </div>
     </dialog>

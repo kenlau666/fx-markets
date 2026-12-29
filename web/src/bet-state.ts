@@ -1,5 +1,5 @@
 // What is happening to a bet, and what can be done about it.
-import { type Bet, type Market, SEAL_MARGIN, SETTLE_DELAY, claimsOpen, payoutOf } from "@fx-markets/client";
+import { type Bet, type Market, SEAL_MARGIN, claimsOpen, dueAt, payoutOf } from "@fx-markets/client";
 
 export type BetState =
   | { step: "sealed" } // betting is open; nobody can read the pick
@@ -15,7 +15,7 @@ export type BetState =
 /** @param settles Would the contract settle this market now? See `canSettle`. */
 export function betState(m: Market, bet: Bet, now: number, feeBps: number, settles: "yes" | "no" | "unknown"): BetState {
   if (m.outcome === "Pending") {
-    if (now >= m.settleAt + SETTLE_DELAY) return { step: ({ yes: "settleable", no: "priceless", unknown: "settling" } as const)[settles] };
+    if (now >= dueAt(m)) return { step: ({ yes: "settleable", no: "priceless", unknown: "settling" } as const)[settles] };
     if (bet.pick) return { step: "waiting" };
     return { step: now < m.closeAt + SEAL_MARGIN ? "sealed" : "openable" };
   }

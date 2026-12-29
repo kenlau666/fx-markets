@@ -1,9 +1,10 @@
-import { type Market, pairOf, placeOf, strikeRate } from "@fx-markets/client";
+import { type Market, lineComesLater, pairOf, placeOf } from "@fx-markets/client";
 import type { ReactNode } from "react";
 import type { Activity } from "./activity";
 import { KEEPER, txUrl } from "./config";
 import { ago, dollars, rate } from "./format";
 import { nameOf } from "./Pool";
+import { lineOf, wayOf } from "./words";
 
 const LISTED = 7;
 const IN_TICKER = 12;
@@ -86,7 +87,8 @@ function sentence(e: Entry, m: Market | undefined, me: string | null): ReactNode
       return <>A {dollars(e.amount!)} seal opened on {pair}: <Ended side={e.side} market={m} /></>;
     case "settled":
       if (e.side === "Void") return <>{pair} was called off, stakes go back</>;
-      return <>{pair} settled <Ended side={e.side} market={m} /> {m && rate(strikeRate(m))}</>;
+      if (!m) return <>{pair} settled</>;
+      return <>{pair} {lineComesLater(m) ? "went" : "settled"} <Ended side={e.side} market={m} /> {lineComesLater(m) ? "from " : ""}{lineOf(m) && rate(lineOf(m)!)}</>;
     case "paid":
       return <>{who} {e.user === me ? "were" : "was"} paid {dollars(e.amount!)} on {pair}</>;
   }
@@ -95,5 +97,5 @@ function sentence(e: Entry, m: Market | undefined, me: string | null): ReactNode
 function Ended({ side, market }: { side: Activity["side"]; market?: Market }) {
   if (!side || side === "Void" || !market) return null;
   const place = placeOf(side, market.currency);
-  return <strong className={`word ${place}`}>{place}</strong>;
+  return <strong className={`word ${place}`}>{wayOf(market, place)}</strong>;
 }

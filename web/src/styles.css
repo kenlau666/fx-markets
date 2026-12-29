@@ -237,6 +237,8 @@ button:disabled { cursor: default; }
 .chart-up .chart-area { fill: var(--above); }
 .chart-down .chart-line { stroke: var(--below); }
 .chart-down .chart-area { fill: var(--below); }
+.chart-plain :is(.chart-line, .spark-line) { stroke: var(--text); }
+.chart-plain .chart-area, .chart-tag.plain path, .chart-dot.plain { fill: var(--text); }
 .chart-tag text { font-size: 14px; font-weight: 750; fill: var(--on-side); font-variant-numeric: tabular-nums; }
 .chart-tag.strike path { fill: var(--text); }
 .chart-tag.above path, .chart-dot.above { fill: var(--above); }

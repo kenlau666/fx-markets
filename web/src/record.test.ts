@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Bet, type Market, OPEN_WINDOW, QUICK_CLOSE_BEFORE, SEAL_MARGIN, type Side } from "@fx-markets/client";
+import { type Bet, type Market, OPEN_WINDOW, SEAL_MARGIN, type Side } from "@fx-markets/client";
 import { isSealed, latestBets, trackRecord } from "./record.ts";
 
 const NOW = 1_800_000_000;
@@ -21,7 +21,7 @@ const record = (mine: Bet[], markets: Market[], strangers: number[] = [], now = 
 const score = (r: ReturnType<typeof record>) => scoreOf(r.longer);
 const scoreOf = (s: ReturnType<typeof record>["quick"]) => [s.won, s.lost, s.refunded, s.undecided];
 /** The same market as a quick one. */
-const quick = (m: Market): Market => ({ ...m, records: 1, minRecords: 1, closeAt: m.settleAt - QUICK_CLOSE_BEFORE });
+const quick = (m: Market): Market => ({ ...m, records: 1, minRecords: 1, closeAt: m.settleAt - 120 });
 
 test("a win and a loss, with the fee taken from the winnings only", () => {
   const r = record([bet(1, 10, "Weaker", true), bet(2, 10, "Stronger")], [above(1), above(2)]);

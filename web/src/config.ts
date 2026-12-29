@@ -1,7 +1,12 @@
-import { UNIT, isCrypto } from "@fx-markets/client";
+import { UNIT, isCrypto, marketsOf } from "@fx-markets/client";
 import deployment from "../../deployments/testnet.json";
 
 export const MARKETS = deployment.markets;
+/** Reads markets and bets from the contract they are on: this one, or the one it replaced. */
+export const chain = marketsOf(deployment);
+export const { contractOf } = chain;
+/** Both, if there are two. */
+export const CONTRACTS = [...new Set([MARKETS, contractOf(0)])];
 export const FAUCET = deployment.faucet.contract;
 export const MIRROR = deployment.mirrorOracle;
 export const KEEPER = deployment.keeper;

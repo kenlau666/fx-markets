@@ -1,4 +1,4 @@
-import { SEAL_MARGIN, SETTLE_DELAY, isQuick, pairOf, settleRate, strikeRate } from "@fx-markets/client";
+import { SEAL_MARGIN, dueAt, isQuick, lineComesLater, pairOf } from "@fx-markets/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { useEffect, useState } from "react";
 import { CURRENCIES, KEEPER, accountUrl } from "./config";
@@ -9,6 +9,7 @@ import { type AccountRecord, loadRecord } from "./market";
 import { shorten } from "./Pool";
 import { type Round, type Score, isSealed } from "./record";
 import { Arrow } from "./Ticket";
+import { bothSides, endedOf, lineOf, wayOf, whenOf } from "./words";
 
 const SHOWN = 20;
 const REFRESH_MS = 60_000;
@@ -53,6 +54,7 @@ export function RecordView({ user, me, now }: { user: string; me: string | null;
   const decided = longer.won + longer.lost;
   const refunded = longer.refunded + quick.refunded;
   const anyQuick = record.rounds.some((r) => isQuick(r.market));
+  const fixed = record.rounds.some((r) => !lineComesLater(r.market));
   const anyLonger = record.rounds.some((r) => !isQuick(r.market));
   const rounds = all ? record.rounds : record.rounds.slice(0, SHOWN);
   const sealed = record.rounds.filter((r) => isSealed(r, now)).length;
@@ -89,7 +91,9 @@ export function RecordView({ user, me, now }: { user: string; me: string | null;
       )}
       {anyQuick && (
         <p className="record-quick">
-          <strong>Quick markets: {inWords(quick)}</strong>{anyLonger && ", not counted above"}. One settles every ten minutes, and betting just before it closes is easy to win.
+          <strong>Quick markets: {inWords(quick)}</strong>{anyLonger && ", not counted above"}. One ends every ten minutes. {fixed
+            ? "On those above or below a line, betting just before closing was easy to win."
+            : "Each is close to a coin toss, so a few wins say little."}
         </p>
       )}
 
@@ -100,7 +104,7 @@ export function RecordView({ user, me, now }: { user: string; me: string | null;
         <h2>How much this tells you</h2>
         <div>
           <p><strong>It may be one of many accounts.</strong> Anyone can open several, bet differently with each, and share only the one that did well. The chain can't show that.</p>
-          <p><strong>Betting late is easier.</strong> On a week of real prices, always taking the side the rate is on as betting closes was right about 8 times in 10, and about 9 in 10 without the close calls. This page doesn't show how late a bet was made.</p>
+          {fixed && <p><strong>Betting late was easier on markets with a line set at the opening,</strong> the ones that say above or below. On a week of real prices, always taking the side the rate was on as betting closed was right about 8 times in 10. This page doesn't show how late a bet was made. Up or down markets start after betting closes, so there waiting tells you little.</p>}
           <p>
             <strong>What counts:</strong> {record.latest ? `the latest ${record.latest} bets` : "every bet"} on the longer markets our keeper opened.
             Several bets on one market count as one result. Refunds are neither wins nor losses{refunded > 0 && ` (${refunded} so far)`}.
@@ -129,16 +133,16 @@ function inWords(s: Score): string {
 
 function Row({ round, now }: { round: Round; now: number }) {
   const { market: m, unopened, result } = round;
-  const line = rate(strikeRate(m));
+  const line = lineOf(m);
   const places = (["above", "below"] as const).filter((p) => round[p] > 0n);
-  const ended = m.settlePrice > 0n ? `It ended at ${rate(settleRate(m), strikeRate(m))}.` : "";
+  const ended = endedOf(m) ? `${endedOf(m)}.` : "";
   const status = {
     undecided: isSealed(round, now) ? { title: "Sealed", text: `Opens in ${countdown(m.closeAt + SEAL_MARGIN - now)}` }
-      : m.outcome === "Pending" ? { title: "Undecided", text: `Settles after ${dayTime(m.settleAt + SETTLE_DELAY)}` }
+      : m.outcome === "Pending" ? { title: "Undecided", text: `Settles after ${dayTime(dueAt(m))}` }
         : { title: "Counting", text: `${ended} Some picks are still being opened.` },
     won: { title: `Won ${dollars(round.profit)}`, text: ended },
     lost: { title: `Lost ${dollars(-round.profit)}`, text: ended },
-    refunded: { title: "Stake back", text: m.settlePrice === 0n ? "No price came." : m.outcome === "Void" ? "It ended on the line." : `${ended} Nobody won.` },
+    refunded: { title: "Stake back", text: m.settlePrice === 0n ? "No price came." : m.outcome === "Void" ? ended : `${ended} Nobody won.` },
   }[result];
   return (
     <li className={`slip ${result}`}>
@@ -147,13 +151,13 @@ function Row({ round, now }: { round: Round; now: number }) {
         <h2>
           <a href={`#market-${m.id}`}>
             {pairOf(m.currency)}{" "}
-            {places.length === 1 && unopened === 0n ? <><Arrow place={places[0]} /> {places[0]}</> : "above or below"} {line}
+            {places.length === 1 && unopened === 0n ? <><Arrow place={places[0]} /> {wayOf(m, places[0])}</> : bothSides(m).toLowerCase()} {line !== null && (lineComesLater(m) ? `from ${rate(line)}` : rate(line))}
           </a>
         </h2>
-        <p>{isQuick(m) && <span className="tag">Quick</span>}{dollars(round.stake)} on {dayTime(m.settleAt)}{!(m.currency in CURRENCIES) && ", not in this app"}</p>
+        <p>{isQuick(m) && <span className="tag">Quick</span>}{dollars(round.stake)} on {whenOf(m)}{!(m.currency in CURRENCIES) && ", not in this app"}</p>
         {places.length > 0 && (places.length > 1 || unopened > 0n) && (
           <p className="hint">
-            {[...places.map((p) => `${dollars(round[p])} ${p}`), ...(unopened > 0n ? [`${dollars(unopened)} not open`] : [])].join(", ")}
+            {[...places.map((p) => `${dollars(round[p])} ${wayOf(m, p)}`), ...(unopened > 0n ? [`${dollars(unopened)} not open`] : [])].join(", ")}
           </p>
         )}
         {unopened > 0n && result === "lost" && !places.length && <p className="hint">The seal never opened.</p>}

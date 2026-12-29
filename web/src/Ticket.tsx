@@ -1,13 +1,13 @@
 import {
-  type Market, type Place, SEAL_MARGIN, SETTLE_DELAY, TESTNET, UNIT, VOID_AFTER, invoke, isQuick, openBet, pairOf, placeBet, placeOf,
-  settleRate, sideAt, strikeRate, u64,
+  type Market, type Place, SEAL_MARGIN, TESTNET, UNIT, VOID_AFTER, dueAt, invoke, isQuick, lineComesLater, openBet, placeBet, placeOf,
+  setLine, settleRate, sideAt, u64,
 } from "@fx-markets/client";
 import { useEffect, useRef, useState } from "react";
 import type { ViewProps } from "./App";
 import { carriedPlace, dropCarried } from "./carry";
-import { CURRENCIES, FEE_BPS, MARKETS, MIN_STAKE } from "./config";
+import { CURRENCIES, FEE_BPS, MIN_STAKE, contractOf } from "./config";
 import { explain } from "./errors";
-import { ago, dayTime, dollars, gap, rate } from "./format";
+import { ago, clock, clockOrDay, dayTime, dollars, gap, rate } from "./format";
 import { LateNotice } from "./LateNotice";
 import { type Spot, canSettle } from "./market";
 import { Coin, Countdown, Rolling } from "./numbers";
@@ -15,6 +15,7 @@ import { onPhone } from "./phone";
 import { rememberPick, rememberedPick } from "./picks";
 import { Pool, PoolNotes, Split, totalsOf, useArrivals } from "./Pool";
 import { SealDialog } from "./SealDialog";
+import { paidAt } from "./progress";
 import { type Sealing, mayHaveLanded, sealingState, stakeProblem } from "./sealing";
 import { sfx } from "./sfx";
 import { Track } from "./Track";
@@ -22,17 +23,17 @@ import { type ShownBet, useBets } from "./use-bets";
 import { useMoments } from "./use-moments";
 import { type Opening, useOpening } from "./use-opening";
 import type { Wallet } from "./wallet";
+import { bothSides, endedOf, labelOf, lineOf, placeFrom, question, sideOf, wayOf, whenOf } from "./words";
 
 const STAKES = [5, 10, 25, 50];
 const PLACES: Place[] = ["above", "below"];
-export const LABEL: Record<Place, string> = { above: "Above", below: "Below" };
 const RECHECK_MS = 5_000;
 const PHONE = "(max-width: 940px)"; // where styles.css turns the bet form into a sheet
 const REACH_PX = 110; // about the middle of the big buttons
 
 type Props = Omit<ViewProps, "history" | "activity"> & { market: Market };
 
-/** The face-off: above against below, with the sealed envelopes in between. Bets are made on it, and it shows how they end. */
+/** The face-off: one side against the other, with the sealed envelopes in between. Bets are made on it, and it shows how they end. */
 export function Ticket(props: Props) {
   const { market: m, world, account, now, refresh } = props;
   // Kept here, so that a bet on its way isn't forgotten when betting closes.
@@ -68,7 +69,7 @@ export function Ticket(props: Props) {
     <section className={`ticket ${open ? "dock" : "over"} ${place && open ? "unfolded" : reach === "far" && open ? "thumbs-only" : ""} ${mood}`} aria-label={open ? "Place a bet" : "Result"}>
       <MatchHead {...{ market: m, now }} spot={world.spots[m.currency]} />
       <Split {...{ market: m, opening, now }} />
-      <div ref={ring} key={arrived.size} className={`ring ${arrived.size ? "bump" : ""}`} role="group" aria-label="Above or below">
+      <div ref={ring} key={arrived.size} className={`ring ${arrived.size ? "bump" : ""}`} role="group" aria-label={bothSides(m)}>
         {PLACES.map((p) => (
           <Panel
             key={p} place={p} market={m} open={open} picked={place} settled={settled}
@@ -88,7 +89,7 @@ export function Ticket(props: Props) {
             const at = pick && placeOf(pick, m.currency);
             return (
               <li key={b.id}>
-                {at && <Arrow place={at} />} You sealed {at ? <strong>{at}</strong> : "a pick"} for {dollars(b.stake)}
+                {at && <Arrow place={at} />} You sealed {at ? <strong>{sideOf(m, at)}</strong> : "a pick"} for {dollars(b.stake)}
               </li>
             );
           })}
@@ -132,13 +133,13 @@ function useOutOfReach(ring: React.RefObject<HTMLDivElement | null>): "near" | "
 function Panel({ place, market: m, open, picked, settled, total, opening, onPick }: {
   place: Place; market: Market; open: boolean; picked: Place | null; settled: boolean; total: bigint; opening: Opening; onPick: () => void;
 }) {
-  const strike = rate(strikeRate(m));
-  const name = <><Arrow place={place} /> <b>{LABEL[place]}</b></>;
+  const line = lineOf(m);
+  const name = <><Arrow place={place} /> <b>{labelOf(m, place)}</b></>;
   const side = sideAt(place, m.currency);
   if (open) {
     return (
       <div className="sides">
-        <button className={`side ${place}`} aria-pressed={place === picked} onClick={onPick}>{name} <span>{strike}</span></button>
+        <button className={`side ${place}`} aria-pressed={place === picked} onClick={onPick}>{name} {line !== null && <span>{rate(line)}</span>}</button>
       </div>
     );
   }
@@ -156,24 +157,25 @@ function Panel({ place, market: m, open, picked, settled, total, opening, onPick
 
 /** What this market asks, where the rate is now, and how long is left. */
 function MatchHead({ market: m, spot, now }: { market: Market; spot?: Spot; now: number }) {
-  const strike = strikeRate(m);
+  const line = lineOf(m);
   const settled = m.settlePrice > 0n ? settleRate(m) : null;
   const shown = settled ?? spot?.rate;
-  const place: Place | null = !shown ? null : shown >= strike ? "above" : "below";
+  const place = shown ? placeFrom(m, shown) : null;
   return (
     <header className="market-head">
       <Coin currency={m.currency} />
       <div>
-        <h1>{pairOf(m.currency)} above or below {rate(strike)}?</h1>
-        <p>{isQuick(m) && <span className="tag">Quick</span>}{CURRENCIES[m.currency]}, {dayTime(m.settleAt)}</p>
+        <h1>{question(m)}</h1>
+        <p>{isQuick(m) && <span className="tag">Quick</span>}{CURRENCIES[m.currency]}, {whenOf(m)}</p>
       </div>
-      {shown && place && (
+      {shown && (
         <dl className="prices">
-          <div className={place}>
+          {lineComesLater(m) && line !== null && <div className="start"><dt>It started at</dt><dd>{rate(line)}</dd></div>}
+          <div className={place ?? undefined}>
             <dt>{settled ? "It ended at" : `Reflector, ${ago(now - spot!.at)}`}</dt>
             <dd>
-              <Rolling text={rate(shown, settled ? strike : undefined)} />
-              <small><Arrow place={place} /> {gap(shown, strike)} {place}</small>
+              <Rolling text={rate(shown, settled && line ? line : undefined)} />
+              {place && line !== null && <small><Arrow place={place} /> {gap(shown, line)} {wayOf(m, place)}</small>}
             </dd>
           </div>
         </dl>
@@ -184,7 +186,7 @@ function MatchHead({ market: m, spot, now }: { market: Market; spot?: Spot; now:
 }
 
 /** Once a side is picked, this slides up from the bottom of a phone. */
-function BetForm({ market: m, account, balance, busy, act, connect, tryIt, place, setPlace, setSealing, places }: Props & {
+function BetForm({ market: m, account, balance, busy, now, act, connect, tryIt, place, setPlace, setSealing, places }: Props & {
   place: Place | null; setPlace: (p: Place | null) => void;
   /** Shows the two sides here as well, within reach of a thumb. */
   places: ((p: Place) => void) | null;
@@ -192,7 +194,6 @@ function BetForm({ market: m, account, balance, busy, act, connect, tryIt, place
 }) {
   const [stake, setStake] = useState("10");
   const amount = BigInt(Math.round((Number(stake) || 0) * 100)) * (UNIT / 100n);
-  const hours = Math.round((m.settleAt - m.closeAt) / 3600);
   const phone = onPhone();
   const problem = place ? stakeProblem(amount, MIN_STAKE, balance ?? null) : "Pick a side";
 
@@ -212,7 +213,7 @@ function BetForm({ market: m, account, balance, busy, act, connect, tryIt, place
     };
     await act("Sealing your pick and placing the bet", null, async () => {
       try {
-        const { hash } = await placeBet(MARKETS, wallet, m, pick, amount, {
+        const { hash } = await placeBet(contractOf(m.id), wallet, m, pick, amount, {
           onSealed: (commitment) => {
             rememberPick(commitment, pick); // before it is sent, so that it can't be lost
             update({ commitment });
@@ -231,10 +232,10 @@ function BetForm({ market: m, account, balance, busy, act, connect, tryIt, place
   return (
     <div className="ticket-more">
       {places && (
-        <div className="thumbs" role="group" aria-label="Above or below, again">
+        <div className="thumbs" role="group" aria-label={`${bothSides(m)}, again`}>
           {PLACES.map((p) => (
             <button key={p} className={p} aria-pressed={p === place} onClick={() => places(p)}>
-              <Arrow place={p} /> {LABEL[p]} {rate(strikeRate(m))}
+              <Arrow place={p} /> {labelOf(m, p)} {lineOf(m) !== null && rate(lineOf(m)!)}
             </button>
           ))}
         </div>
@@ -264,19 +265,29 @@ function BetForm({ market: m, account, balance, busy, act, connect, tryIt, place
           ? "The test account is kept in this browser, with 1,000 test dollars in it. On a computer, you can bet with the Varial wallet instead. "
           : "Varial (formerly Freighter) has to be set to testnet. Either way, we give you 1,000 test dollars. ")}
         Win, and you get your stake back plus a share of the losing stakes. How big a share, nobody knows until the seals open.{" "}
-        {isQuick(m)
-          ? `Betting closes two minutes before the price, and payouts follow about ${SETTLE_DELAY / 60 + 1} minutes after it.`
-          : `Betting closes ${hours === 1 ? "an hour" : `${hours} hours`} before the price, so that waiting until the last minute helps less.`}
+        {timing(m, now)}
       </p>
     </div>
   );
+}
+
+/** When things happen, and why betting closes when it does. */
+function timing(m: Market, now: number): string {
+  const length = (s: number) => (s < 7200 ? `${s / 60} minutes` : `${Math.round(s / 3600)} hours`);
+  if (!lineComesLater(m)) {
+    return isQuick(m) ? `Betting closes two minutes before the price, and payouts follow about ${Math.round((paidAt(m) - m.settleAt) / 60)} minutes after it.`
+      : `Betting closes ${length(m.settleAt - m.closeAt)} before the price, so that waiting until the last minute helps less.`;
+  }
+  return `The round starts from Reflector's price at ${clockOrDay(m.lineAt!, now)}, an average of the five minutes before. Betting closes before those begin. `
+    + `It then runs for ${length(m.settleAt - m.lineAt!)}${m.records > 1 ? `, and ends on the average of its last ${m.records} prices` : ""}. Payouts follow within a few minutes.`;
 }
 
 /** What happens after betting closes, in order, with a button for whatever is due. Anyone can press them. */
 function Steps({ market: m, world, bets, opened, account, busy, now, act }: Props & { bets: ShownBet[]; opened: boolean }) {
   const unopened = bets.filter((b) => !b.pick);
   const picksOut = now >= m.closeAt + SEAL_MARGIN;
-  const due = now >= m.settleAt + SETTLE_DELAY;
+  const due = now >= dueAt(m);
+  const line = lineOf(m);
   const settled = m.outcome !== "Pending";
   const settles = due && !settled && canSettle(world, m);
   const settleable = settles === "yes";
@@ -285,11 +296,12 @@ function Steps({ market: m, world, bets, opened, account, busy, now, act }: Prop
   const record = () =>
     act("Recording the open picks on Stellar", "The picks are recorded on Stellar.", async () => {
       let last = { hash: "" };
-      for (const b of unopened) last = await openBet(MARKETS, account!, b);
+      for (const b of unopened) last = await openBet(contractOf(m.id), account!, b);
       return last;
     });
   const settle = () =>
-    act("Settling on the oracle price", "Settled.", () => invoke(TESTNET, MARKETS, account!, "settle", u64(m.id)));
+    act("Settling on the oracle price", "Settled.", () => invoke(TESTNET, contractOf(m.id), account!, "settle", u64(m.id)));
+  const start = () => act("Recording the starting price", "The round has its starting price.", () => setLine(contractOf(m.id), account!, m.id));
 
   return (
     <div className="ticket-more">
@@ -304,9 +316,18 @@ function Steps({ market: m, world, bets, opened, account, busy, now, act }: Prop
             <button disabled={busy} onClick={record}>Record {unopened.length === 1 ? "it" : `all ${unopened.length}`} now</button>
           )}
         </li>
+        {lineComesLater(m) && (
+          <li className={line !== null ? "done" : now >= m.lineAt! ? "now" : ""}>
+            {line !== null ? `Started at ${rate(line)}, Reflector's price at ${dayTime(m.lineAt!)}`
+              : settled ? "The starting price never came"
+                : now < m.lineAt! ? `The round starts at ${dayTime(m.lineAt!)}, from Reflector's price then`
+                  : "Waiting for the starting price to reach testnet"}
+            {account && !settled && line === null && world.copiedAt >= m.lineAt! && <button disabled={busy} onClick={start}>Record it now</button>}
+          </li>
+        )}
         <li className={settled ? "done" : due ? "now" : ""}>
           {settled ? settledOn(m)
-            : !due ? `Settles after ${dayTime(m.settleAt + SETTLE_DELAY)}`
+            : !due ? lineComesLater(m) ? `Ends at ${dayTime(m.settleAt)}, and settles once that price is on testnet` : `Settles after ${dayTime(dueAt(m))}`
               : settleable ? "Ready to settle"
                 : settles === "unknown" ? "Settling any moment now"
                   : `Waiting for the price. Only our relayer can copy it to testnet, and it is running late. If it isn't here by ${dayTime(refundAt)}, everyone gets their stake back`}
@@ -324,16 +345,14 @@ function Steps({ market: m, world, bets, opened, account, busy, now, act }: Prop
 
 function settledOn(m: Market) {
   if (m.settlePrice === 0n) return "Called off: no price arrived in time";
-  return m.records === 1 ? "Settled on Reflector's price at settlement time" : `Settled on the average of ${m.recordsUsed} Reflector prices`;
+  return m.records === 1 ? `Settled on Reflector's price at ${clock(m.settleAt)} UTC` : `Settled on the average of ${m.recordsUsed} Reflector prices`;
 }
 
 export function Outcome({ market: m }: { market: Market }) {
   if (m.outcome === "Pending") return null;
   if (m.settlePrice === 0n) return <>No price came, so stakes go back</>;
-  const price = rate(settleRate(m), strikeRate(m));
-  if (m.outcome === "Void") return <>A tie at {price}, so stakes go back</>;
-  const place = placeOf(m.outcome, m.currency);
-  return <><Arrow place={place} /> It ended {place}, at {price}</>;
+  if (m.outcome === "Void") return <>{endedOf(m)}, so stakes go back</>;
+  return <><Arrow place={placeOf(m.outcome, m.currency)} /> {endedOf(m)}</>;
 }
 
 export function Arrow({ place }: { place: Place }) {

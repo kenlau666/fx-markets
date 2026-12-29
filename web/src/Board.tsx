@@ -1,19 +1,21 @@
-import { type Market, type Place, SETTLE_DELAY, isCrypto, isQuick, pairOf, placeOf, strikeRate } from "@fx-markets/client";
+import { type Market, type Place, isCrypto, isQuick, lineComesLater, pairOf, placeOf } from "@fx-markets/client";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { ViewProps } from "./App";
 import { carryPlace } from "./carry";
 import { CURRENCIES, LISTED } from "./config";
 import { Envelope } from "./Envelope";
-import { ago, clock, countdown, day, dayTime, dollars, gap, rate, shortTime } from "./format";
+import { ago, clock, clockOrDay, countdown, dollars, gap, rate, shortTime } from "./format";
 import { LateNotice } from "./LateNotice";
 import { type Spot, type World, closedMarkets, openMarkets, quickMarket, strangersMarkets, keeperOnTime } from "./market";
 import { Coin, Countdown } from "./numbers";
+import { paidAt } from "./progress";
 import type { Point } from "./rates";
 import { sfx } from "./sfx";
 import { Spark } from "./Spark";
 import { Hero, returning } from "./Splash";
-import { Arrow, LABEL } from "./Ticket";
+import { Arrow } from "./Ticket";
+import { labelOf, lineOf, placeFrom, question, wayOf, whenOf } from "./words";
 
 const PLACES: Place[] = ["above", "below"];
 const ROUNDS_SHOWN = 5;
@@ -57,7 +59,7 @@ export function Board({ world, account, history, now, route }: ViewProps & { rou
             <a key={m.id} href={`#market-${m.id}`}>
               {m.outcome === "Weaker" || m.outcome === "Stronger" ? <Arrow place={placeOf(m.outcome, m.currency)} /> : <i className="dot-waiting" />}
               {m.currency} {clock(m.settleAt)}
-              <span className="sr">{m.outcome === "Pending" ? "not settled yet" : m.outcome === "Void" ? "stakes went back" : `ended ${placeOf(m.outcome, m.currency)}`}</span>
+              <span className="sr">{m.outcome === "Pending" ? "not settled yet" : m.outcome === "Void" ? "stakes went back" : `ended ${wayOf(m, placeOf(m.outcome, m.currency))}`}</span>
             </a>
           ))}
         </nav>
@@ -88,21 +90,21 @@ export function Board({ world, account, history, now, route }: ViewProps & { rou
 
 /** The round to start with. Anyone can see it through in one sitting. */
 function Featured({ market: m, spot, now }: { market: Market; spot?: Spot; now: number }) {
-  const strike = rate(strikeRate(m));
-  const paid = m.settleAt + SETTLE_DELAY + 60;
+  const line = lineOf(m);
   return (
     <section className="quick featured" aria-label="Quick round">
       {PLACES.map((p) => (
         <button key={p} className={`side ${p}`} onClick={() => pick(m, p)}>
-          <Arrow place={p} /> <b>{LABEL[p]}</b> <span>{strike}</span>
+          <Arrow place={p} /> <b>{labelOf(m, p)}</b> {line !== null && <span>{rate(line)}</span>}
         </button>
       ))}
       <a href={`#market-${m.id}`}>
-        <span className="featured-top"><strong className="flash">Quick round</strong> {isCrypto(m.currency) ? `It settles while currency markets are shut, so it's on ${CURRENCIES[m.currency]}. See` : "Bet now, see"} who won in about {Math.ceil((paid - now) / 60)} minutes</span>
-        <h2>{pairOf(m.currency)} above or below {strike}?</h2>
+        <span className="featured-top"><strong className="flash">Quick round</strong> {isCrypto(m.currency) ? `Currency markets are shut, so it's on ${CURRENCIES[m.currency]}. See` : "Bet now, see"} who won in about {Math.ceil((paidAt(m) - now) / 60)} minutes</span>
+        <h2>{question(m)}</h2>
         <span className="featured-facts">
+          {lineComesLater(m) && <span>Runs <strong>{clock(m.lineAt!)} to {clock(m.settleAt)} UTC</strong></span>}
           <span className="featured-seal"><Envelope state="sealed" /> <span><strong>{dollars(m.pool)}</strong> under seal, {picks(m.bets)}</span></span>
-          {spot && <Now spot={spot} strike={strikeRate(m)} now={now} />}
+          {spot && <Now market={m} spot={spot} now={now} />}
         </span>
         <Countdown market={m} now={now} />
       </a>
@@ -111,7 +113,7 @@ function Featured({ market: m, spot, now }: { market: Market; spot?: Spot; now: 
 }
 
 function Card({ market: m, world, points, now }: { market: Market; world: World; points: Point[] | null; now: number }) {
-  const strike = strikeRate(m);
+  const line = lineOf(m);
   const spot = world.spots[m.currency];
   const mine = world.mine.filter((b) => b.marketId === m.id).reduce((n, b) => n + b.stake, 0n);
   const gain = useGain(m.pool);
@@ -119,16 +121,16 @@ function Card({ market: m, world, points, now }: { market: Market; world: World;
     <li className="card">
       <a className="card-head" href={`#market-${m.id}`}>
         <Coin currency={m.currency} />
-        <h3>{pairOf(m.currency)} above or below {rate(strike)}?</h3>
-        <span>{dayTime(m.settleAt)}</span>
+        <h3>{question(m)}</h3>
+        <span>{whenOf(m)}</span>
       </a>
-      <Spark points={points} strike={strike} />
-      {spot && <Now spot={spot} strike={strike} now={now} />}
-      <p className="card-seal"><span>Split hidden until {m.closeAt - now < 72_000 ? `${clock(m.closeAt)} UTC` : day(m.closeAt)}</span></p>
+      <Spark points={points} strike={line} />
+      {spot && <Now market={m} spot={spot} now={now} />}
+      <p className="card-seal"><span>Split hidden until {clockOrDay(m.closeAt, now)}</span></p>
       <div className="card-sides">
         {PLACES.map((p) => (
-          <button key={p} className={p} aria-label={`${LABEL[p]} ${rate(strike)}, ${pairOf(m.currency)}, ${shortTime(m.settleAt)}`} onClick={() => pick(m, p)}>
-            <Arrow place={p} /> {LABEL[p]}
+          <button key={p} className={p} aria-label={`${labelOf(m, p)}${line === null ? "" : ` ${rate(line)}`}, ${pairOf(m.currency)}, ${shortTime(m.settleAt)}`} onClick={() => pick(m, p)}>
+            <Arrow place={p} /> {labelOf(m, p)}
           </button>
         ))}
       </div>
@@ -146,11 +148,11 @@ function Card({ market: m, world, points, now }: { market: Market; world: World;
 const picks = (n: number) => `${n} ${n === 1 ? "pick" : "picks"}`;
 
 /** Where the rate is. Public, and nothing to do with how people bet. */
-function Now({ spot, strike, now }: { spot: Spot; strike: number; now: number }) {
-  const place: Place = spot.rate >= strike ? "above" : "below";
+function Now({ market: m, spot, now }: { market: Market; spot: Spot; now: number }) {
+  const [line, place] = [lineOf(m), placeFrom(m, spot.rate)];
   return (
     <span className="rate-now" title={`Reflector, ${ago(now - spot.at)}`}>
-      <strong>{rate(spot.rate)}</strong> now, <span className={`word ${place}`}><Arrow place={place} /> {gap(spot.rate, strike)} {place}</span>
+      <strong>{rate(spot.rate)}</strong> now{line !== null && place && <>, <span className={`word ${place}`}><Arrow place={place} /> {gap(spot.rate, line)} {wayOf(m, place)}</span></>}
     </span>
   );
 }

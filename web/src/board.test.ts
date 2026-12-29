@@ -60,7 +60,7 @@ test("while currency markets are shut, the quick round is on a coin, and the boa
   const shut = { ...world, markets: new Map([longer, coin].map((m) => [m.id, m])), house: new Set([7, 10]) };
   const page = await show(createElement(Board, { ...props, world: shut, route: "" }));
   assert.match(page.text(), /ETH\/USD above or below 1,560\.2\?/);
-  assert.match(page.text(), /It settles while currency markets are shut, so it's on Ether\./);
+  assert.match(page.text(), /Currency markets are shut, so it's on Ether\./);
   await page.leave();
   const usual = await board();
   assert.doesNotMatch(usual.text(), /ETH|markets are shut/); // on a weekday nothing mentions coins

@@ -1,4 +1,4 @@
-import { type Bet, type Market, SEAL_MARGIN, SETTLE_DELAY, type Side, claimsOpen, payoutOf, placeOf, strikeRate } from "@fx-markets/client";
+import { type Bet, type Market, SEAL_MARGIN, type Side, claimsOpen, dueAt, payoutOf, placeOf } from "@fx-markets/client";
 import { useEffect, useRef, useState } from "react";
 import { announce } from "./Announcer";
 import { FEE_BPS, txUrl } from "./config";
@@ -10,6 +10,7 @@ import { type Progress, betProgress, sealingProgress } from "./progress";
 import { type Sealing, pickStage, sealingState } from "./sealing";
 import { Outcome } from "./Ticket";
 import { Track } from "./Track";
+import { inAll, lineOf, sideOf } from "./words";
 
 /**
  * The moment a pick is sealed: it goes in the envelope, the wax lands, and the bet goes to
@@ -20,6 +21,7 @@ export function SealDialog({ sealing, market: m, mine, now, onClose }: {
 }) {
   const { side, stake, commitment, asks, approved, hash, error } = sealing;
   const place = placeOf(side, m.currency);
+  const [word, line] = [sideOf(m, place), lineOf(m)];
   const state = sealingState(sealing, mine);
   const placed = state === "placed";
   const onChain = mine.find((b) => b.commitment === commitment);
@@ -54,7 +56,7 @@ export function SealDialog({ sealing, market: m, mine, now, onClose }: {
       <div role="status">
         <h2 id="seal-title">
           {state === "failed" ? "The bet didn't go through" : state === "unsure" ? "Still waiting for Stellar"
-            : placed ? { sealed: "Your pick is sealed", closed: "Betting has closed", readable: m.outcome === "Pending" ? "Your pick is open" : <Outcome market={m} /> }[stage] : `Sealing ${place} ${rate(strikeRate(m))}`}
+            : placed ? { sealed: "Your pick is sealed", closed: "Betting has closed", readable: m.outcome === "Pending" ? "Your pick is open" : <Outcome market={m} /> }[stage] : `Sealing ${word}${line === null ? "" : ` ${rate(line)}`}`}
         </h2>
         <p>
           {state === "failed" ? error!.text
@@ -63,8 +65,8 @@ export function SealDialog({ sealing, market: m, mine, now, onClose }: {
               sealed: `Nobody can read it until ${dayTime(m.closeAt)}, when every seal on this market opens by itself. You don't need to come back.`,
               closed: `Still sealed. The key to every pick arrives in ${countdown(m.closeAt + SEAL_MARGIN - now)}.`,
               readable: m.outcome === "Pending"
-                ? `Everyone can now see that you picked ${place}. The market settles after ${dayTime(m.settleAt + SETTLE_DELAY)}, and winners are paid without coming back.`
-                : resultOf(m, side, stake, now),
+                ? `Everyone can now see that you picked ${word}. The market settles after ${dayTime(dueAt(m))}, and winners are paid without coming back.`
+                : [resultOf(m, side, stake, now), claimsOpen(m, now) && inAll(m, mine.filter((b) => b.marketId === m.id), FEE_BPS)].filter(Boolean).join(" "),
             }[stage]
               : late ? "Betting closed before you approved this. Say no in Varial: it can't go in any more, and your money stays where it is."
               : approved || !asks ? `${asks ? "Approved. " : ""}Sending the envelope and ${dollars(stake)} to Stellar…`
@@ -88,10 +90,10 @@ export function SealDialog({ sealing, market: m, mine, now, onClose }: {
 
 /** How it went, once the market has settled. */
 function resultOf(m: Market, side: Side, stake: bigint, now: number): string {
-  const place = placeOf(side, m.currency);
-  if (!claimsOpen(m, now)) return `You picked ${place}. Payouts start when every pick is open.`;
+  const word = sideOf(m, placeOf(side, m.currency));
+  if (!claimsOpen(m, now)) return `You picked ${word}. Payouts start when every pick is open.`;
   const amount = payoutOf(m, { stake, pick: side }, FEE_BPS);
-  if (amount === 0n) return `You picked ${place}, so your ${dollars(stake)} goes to the winners.`;
+  if (amount === 0n) return `You picked ${word}, so your ${dollars(stake)} goes to the winners.`;
   if (m.outcome !== side) return `You get your ${dollars(stake)} back.`;
-  return `You picked ${place}, and won ${dollars(amount - stake)}. With your stake, ${dollars(amount)} goes to your account.`;
+  return `You picked ${word}, and won ${dollars(amount - stake)}. With your stake, ${dollars(amount)} goes to your account.`;
 }
