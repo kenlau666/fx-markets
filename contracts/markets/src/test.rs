@@ -80,6 +80,7 @@ impl T {
         MarketParams {
             currency: symbol_short!("BRL"),
             strike: STRIKE,
+            line_at: None,
             close_at: CLOSE,
             settle_at: SETTLE,
             twap_records: 3,
@@ -367,6 +368,229 @@ fn nobody_opening_refunds_everyone_after_the_window() {
     t.at(SETTLE + SETTLE_DELAY + OPEN_WINDOW);
     assert_eq!(t.c.claim(&id, &0), 10 * UNIT);
     assert_eq!(t.bal(&a), 100 * UNIT);
+}
+
+// ---------- a line taken after betting closes ----------
+
+const LINE_AT: u64 = CLOSE + RES; // averaged periods start at CLOSE + 1,200
+
+impl T {
+    fn lined(&self) -> MarketParams {
+        MarketParams {
+            strike: 0,
+            line_at: Some(LINE_AT),
+            ..self.params()
+        }
+    }
+
+    /// Stakes: 10 stronger, 20 weaker. Both picks are open.
+    fn lined_market(&self) -> u64 {
+        let id = self.c.create_market(&self.lined());
+        self.bet(id, Stronger, 10);
+        self.bet(id, Weaker, 20);
+        self.at(CLOSE);
+        self.open(id, 0, Stronger);
+        self.open(id, 1, Weaker);
+        id
+    }
+}
+
+#[test]
+fn a_line_is_taken_after_closing_and_decides_who_won() {
+    for (end, outcome, winner, paid) in [
+        (HIGH, Outcome::Stronger, 0, 296 * UNIT / 10), // 10 + 20 - 0.4
+        (LOW, Outcome::Weaker, 1, 298 * UNIT / 10),    // 20 + 10 - 0.2
+    ] {
+        let t = setup();
+        let id = t.lined_market();
+        assert_eq!(t.c.market(&id).line, 0);
+        // Prices from before the line's time and between the line and the window don't count.
+        t.prices(&[(LINE_AT, STRIKE), (LINE_AT + RES, 1)]);
+        assert_eq!(t.c.set_line(&id), STRIKE);
+        assert_eq!(t.c.market(&id).line, STRIKE);
+        refused!(t.c.try_set_line(&id), Error::LineAlreadySet);
+
+        assert_eq!(t.settle_with(id, end), outcome);
+        refused!(t.c.try_claim(&id, &(1 - winner)), Error::NothingToClaim);
+        assert_eq!(t.c.claim(&id, &winner), paid);
+        assert_eq!(t.bal(&t.c.address), 0);
+    }
+}
+
+#[test]
+fn settling_takes_the_line_if_nobody_has() {
+    let t = setup();
+    let id = t.lined_market();
+    t.prices(&[(LINE_AT, STRIKE)]);
+    assert_eq!(t.settle_with(id, LOW), Outcome::Weaker);
+    let m = t.c.market(&id);
+    assert_eq!((m.line, m.settle_price), (STRIKE, LOW));
+    refused!(t.c.try_set_line(&id), Error::LineAlreadySet);
+}
+
+#[test]
+fn a_price_that_ends_on_its_line_refunds_everyone() {
+    let t = setup();
+    let id = t.lined_market();
+    t.prices(&[(LINE_AT, STRIKE)]);
+    assert_eq!(t.settle_with(id, STRIKE), Outcome::Void);
+    assert_eq!(t.c.claim(&id, &0), 10 * UNIT);
+    assert_eq!(t.c.claim(&id, &1), 20 * UNIT);
+    assert_eq!(t.bal(&t.fee_to), 0);
+    assert_eq!(t.bal(&t.c.address), 0);
+}
+
+#[test]
+fn a_missing_line_price_refunds_everyone_after_six_hours() {
+    let t = setup();
+    let id = t.lined_market();
+    // The periods on both sides of it are there. Neither will do.
+    t.prices(&[(LINE_AT - RES, LOW), (LINE_AT + RES, LOW)]);
+    refused!(t.c.try_set_line(&id), Error::NotReady);
+    t.prices(&[
+        (SETTLE - 2 * RES, HIGH),
+        (SETTLE - RES, HIGH),
+        (SETTLE, HIGH),
+    ]);
+    t.at(SETTLE + VOID_AFTER - 1);
+    refused!(t.c.try_settle(&id), Error::NotReady);
+    t.at(SETTLE + VOID_AFTER);
+    assert_eq!(t.c.settle(&id), Outcome::Void);
+    let m = t.c.market(&id);
+    assert_eq!((m.line, m.settle_price, m.records_used), (0, 0, 0));
+    refused!(t.c.try_set_line(&id), Error::LineAlreadySet);
+    assert_eq!(t.c.claim(&id, &0), 10 * UNIT);
+    assert_eq!(t.c.claim(&id, &1), 20 * UNIT);
+    assert_eq!(t.bal(&t.c.address), 0);
+}
+
+#[test]
+fn a_market_with_a_line_but_no_result_still_voids() {
+    let t = setup();
+    let id = t.lined_market();
+    t.prices(&[(LINE_AT, STRIKE)]);
+    t.c.set_line(&id);
+    t.at(SETTLE + VOID_AFTER);
+    assert_eq!(t.c.settle(&id), Outcome::Void);
+    assert_eq!(t.c.claim(&id, &1), 20 * UNIT);
+}
+
+#[test]
+fn the_line_comes_strictly_after_closing_and_before_the_window() {
+    let t = setup();
+    let at = |line_at: u64| MarketParams {
+        line_at: Some(line_at),
+        ..t.lined()
+    };
+    let window = SETTLE - 2 * RES;
+    for (good, p) in [
+        (true, at(CLOSE + RES)),
+        (true, at(window - RES)),
+        (false, at(CLOSE)), // the oracle may publish it in the same second
+        (false, at(CLOSE - RES)),
+        (false, at(window)),
+        (false, at(SETTLE)),
+        (false, at(CLOSE + RES + 1)), // not a period of the oracle
+        (
+            true, // closing a second before the line's period is enough
+            MarketParams {
+                close_at: CLOSE - 1,
+                ..at(CLOSE)
+            },
+        ),
+        (
+            false, // both a strike and a time for the line
+            MarketParams {
+                strike: STRIKE,
+                ..t.lined()
+            },
+        ),
+        (
+            false, // neither
+            MarketParams {
+                line_at: None,
+                ..t.lined()
+            },
+        ),
+        (
+            false,
+            MarketParams {
+                strike: -1,
+                ..t.lined()
+            },
+        ),
+    ] {
+        let r = t.c.try_create_market(&p);
+        if good {
+            assert!(r.is_ok(), "refused {p:?}");
+        } else {
+            refused!(r, Error::InvalidParams);
+        }
+    }
+}
+
+#[test]
+fn a_strike_set_at_the_opening_is_the_line_and_cannot_be_replaced() {
+    let t = setup();
+    let id = t.c.create_market(&t.params());
+    assert_eq!(t.c.market(&id).line, STRIKE);
+    t.prices(&[(LINE_AT, HIGH)]);
+    refused!(t.c.try_set_line(&id), Error::LineAlreadySet);
+}
+
+/// An oracle that has a price for every period, even before its time.
+#[contract]
+struct HastyOracle;
+
+#[contractimpl]
+impl HastyOracle {
+    pub fn price(_env: Env, _asset: Asset, timestamp: u64) -> Option<PriceData> {
+        Some(PriceData {
+            price: STRIKE,
+            timestamp,
+        })
+    }
+    pub fn resolution(_env: Env) -> u32 {
+        RES as u32
+    }
+}
+
+impl T {
+    /// The same contract on another oracle.
+    fn on(&self, oracle: Address) -> MarketsClient<'static> {
+        let token = self.token.address.clone();
+        let id = self
+            .env
+            .register(Markets, (token, oracle, UNIT, 0u32, self.fee_to.clone()));
+        MarketsClient::new(&self.env, &id)
+    }
+}
+
+#[test]
+fn an_oracle_ahead_of_the_clock_cannot_give_the_line_away() {
+    let t = setup();
+    let c = t.on(t.env.register(HastyOracle, ()));
+    c.create_market(&t.lined());
+    t.at(LINE_AT - 1);
+    refused!(c.try_set_line(&0), Error::NotReady);
+    t.at(LINE_AT);
+    assert_eq!(c.set_line(&0), STRIKE);
+}
+
+#[test]
+fn a_line_is_never_a_neighbouring_price_or_a_bad_one() {
+    let t = setup();
+    let c = t.on(t.env.register(SloppyOracle, ())); // answers with the period before
+    c.create_market(&t.lined());
+    // This oracle's price at SETTLE is -1.
+    c.create_market(&MarketParams {
+        line_at: Some(SETTLE),
+        settle_at: SETTLE + 4 * RES,
+        ..t.lined()
+    });
+    t.at(SETTLE);
+    refused!(c.try_set_line(&0), Error::NotReady);
+    refused!(c.try_set_line(&1), Error::NotReady);
 }
 
 #[test]

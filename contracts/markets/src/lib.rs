@@ -2,15 +2,21 @@
 //! Private currency markets: bet on a currency, and nobody sees your pick until
 //! betting closes.
 //!
-//! A market asks whether a currency will be **stronger** or **weaker** than a strike
-//! at a set time. A bet's stake is public. Its pick is not: the contract stores only
+//! A market asks whether a currency will be **stronger** or **weaker** than a line at a
+//! set time. The line is either a strike set when the market opens, or the oracle's price
+//! at a set time after betting closes (`line_at`). With the second, nobody can wait to see
+//! which side of the line the rate is on, because there is no line yet while they can bet.
+//! A bet's stake is public. Its pick is not: the contract stores only
 //! a hash of it, plus the pick and salt under timelock encryption (`sealed`), which
 //! nobody can read before betting closes, not even us.
 //!
-//! 1. `create_market`: anyone sets the strike and the times.
+//! 1. `create_market`: anyone sets the times, and the strike or when the line is taken.
 //! 2. `bet`, before `close_at`: pay the stake, store the hash and the sealed pick.
 //! 3. `open`, from `close_at`: the seal can now be decrypted by anyone, so anyone can
 //!    open every pick. The hash proves the opened pick is the one that was bet.
+//!    From `line_at`, anyone can also call `set_line`, which stores the oracle's price for
+//!    exactly that time. It has a call of its own because an oracle only keeps a day of
+//!    prices. If nobody has made it, `settle` does the same.
 //! 4. `settle`, from `settle_at + SETTLE_DELAY`: anyone; averages the oracle's prices
 //!    over a short window ending at `settle_at`.
 //! 5. `claim`: anyone; the money only goes to the bettor. Winners get their stake back
@@ -21,7 +27,7 @@
 //! junk) holds them up for `OPEN_WINDOW` after settlement at most, then counts as lost.
 //!
 //! Everyone gets their stake back, with no fee, if the oracle has no data, the average
-//! equals the strike, or nobody picked the winning side.
+//! equals the line, or nobody picked the winning side.
 //!
 //! There is no admin. Prices come from any oracle with Reflector's read interface:
 //! Reflector itself on mainnet, or the mirror oracle on testnet.
@@ -55,7 +61,7 @@ pub trait Oracle {
 
 // ---------- types ----------
 
-/// A pick: will the currency be worth more or less than the strike? The oracle quotes
+/// A pick: will the currency be worth more or less than the line? The oracle quotes
 /// USD per unit, so "USD/BRL below 5.55" is `Stronger` than a strike of 1/5.55.
 #[contracttype]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -78,8 +84,12 @@ pub enum Outcome {
 pub struct MarketParams {
     /// Currency code in the oracle, e.g. "BRL".
     pub currency: Symbol,
-    /// Strike in oracle units (USD per unit, oracle decimals).
+    /// The line, in oracle units (USD per unit, oracle decimals), or 0 if the oracle's
+    /// price at `line_at` is the line.
     pub strike: i128,
+    /// The oracle period whose price is the line. After `close_at`, so that nobody can bet
+    /// once it is public, and before every averaged period.
+    pub line_at: Option<u64>,
     /// No bets from this time; picks can be opened from it. Must be at or before the
     /// first averaged period, `settle_at - (twap_records - 1) * resolution`.
     pub close_at: u64,
@@ -95,6 +105,8 @@ pub struct MarketParams {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Market {
     pub params: MarketParams,
+    /// What the average is compared with. 0 until it is known, see `line_at`.
+    pub line: i128,
     pub outcome: Outcome,
     /// Every stake, whether its pick is open or not.
     pub pool: i128,
@@ -170,6 +182,7 @@ pub enum Error {
     PicksStillSealed = 115,
     NothingToClaim = 116,
     AlreadyPaid = 117,
+    LineAlreadySet = 118,
 }
 
 // ---------- events ----------
@@ -181,8 +194,17 @@ pub struct MarketCreated {
     pub market_id: u64,
     pub currency: Symbol,
     pub strike: i128,
+    pub line_at: Option<u64>,
     pub close_at: u64,
     pub settle_at: u64,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LineSet {
+    #[topic]
+    pub market_id: u64,
+    pub line: i128,
 }
 
 #[contractevent]
@@ -277,8 +299,7 @@ impl Markets {
         let now = env.ledger().timestamp();
         let resolution = OracleClient::new(&env, &Self::oracle(env.clone())).resolution() as u64;
         let p = &params;
-        let valid = p.strike > 0
-            && p.close_at > now
+        let valid = p.close_at > now
             && p.settle_at <= now + MAX_HORIZON
             && resolution > 0
             && p.settle_at.is_multiple_of(resolution)
@@ -294,6 +315,20 @@ impl Markets {
         if !valid || first_period.is_none_or(|first| p.close_at > first) {
             panic_with_error!(&env, Error::InvalidParams);
         }
+        // Either a strike or a time for the line, never both. That time must be after
+        // betting closes, not at it: the oracle may publish a period the moment it starts.
+        let line_ok = match p.line_at {
+            None => p.strike > 0,
+            Some(at) => {
+                p.strike == 0
+                    && at > p.close_at
+                    && at.is_multiple_of(resolution)
+                    && first_period.is_some_and(|first| at < first)
+            }
+        };
+        if !line_ok {
+            panic_with_error!(&env, Error::InvalidParams);
+        }
 
         let s = env.storage().instance();
         let id: u64 = s.get(&DataKey::NextMarket).unwrap();
@@ -304,6 +339,7 @@ impl Markets {
             &DataKey::Market(id),
             &Market {
                 params: params.clone(),
+                line: params.strike,
                 outcome: Outcome::Pending,
                 pool: 0,
                 bets: 0,
@@ -319,6 +355,7 @@ impl Markets {
             market_id: id,
             currency: params.currency,
             strike: params.strike,
+            line_at: params.line_at,
             close_at: params.close_at,
             settle_at: params.settle_at,
         }
@@ -418,8 +455,29 @@ impl Markets {
         .publish(&env);
     }
 
+    /// Take the line from the oracle, once its time has come. Anyone can, and it doesn't
+    /// matter who or when: only the price for exactly `line_at` is accepted.
+    pub fn set_line(env: Env, market_id: u64) -> i128 {
+        let mut m = load_market(&env, market_id);
+        if m.line != 0 || m.outcome != Outcome::Pending {
+            panic_with_error!(&env, Error::LineAlreadySet);
+        }
+        match find_line(&env, &m) {
+            Some(line) => m.line = line,
+            None => panic_with_error!(&env, Error::NotReady),
+        }
+        save(&env, &DataKey::Market(market_id), &m);
+        LineSet {
+            market_id,
+            line: m.line,
+        }
+        .publish(&env);
+        m.line
+    }
+
     /// Anyone can settle. Averages the oracle periods
-    /// `settle_at - (twap_records - 1) * resolution ..= settle_at`.
+    /// `settle_at - (twap_records - 1) * resolution ..= settle_at`, and compares that with
+    /// the line.
     pub fn settle(env: Env, market_id: u64) -> Outcome {
         let mut m = load_market(&env, market_id);
         if m.outcome != Outcome::Pending {
@@ -433,23 +491,28 @@ impl Markets {
 
         let oracle = OracleClient::new(&env, &Self::oracle(env.clone()));
         let resolution = oracle.resolution() as u64;
-        let asset = Asset::Other(p.currency.clone());
         let mut sum: i128 = 0;
         let mut found: u32 = 0;
         for k in 0..p.twap_records as u64 {
             let ts = p.settle_at - k * resolution; // create_market checked this can't underflow
-                                                   // Only accept the exact period, never a neighbour the oracle rounds to.
-            if let Some(d) = oracle.price(&asset, &ts) {
-                if d.timestamp == ts && d.price > 0 {
-                    sum += d.price;
-                    found += 1;
-                }
+            if let Some(price) = price_at(&oracle, &p.currency, ts) {
+                sum += price;
+                found += 1;
             }
         }
+        let line = if m.line != 0 {
+            Some(m.line)
+        } else {
+            find_line(&env, &m)
+        };
 
-        if found >= p.min_records {
+        if let (Some(line), true) = (line, found >= p.min_records) {
             let avg = sum / found as i128;
-            m.outcome = match avg.cmp(&p.strike) {
+            if m.line == 0 {
+                m.line = line;
+                LineSet { market_id, line }.publish(&env);
+            }
+            m.outcome = match avg.cmp(&line) {
                 core::cmp::Ordering::Greater => Outcome::Stronger,
                 core::cmp::Ordering::Less => Outcome::Weaker,
                 core::cmp::Ordering::Equal => Outcome::Void,
@@ -457,6 +520,7 @@ impl Markets {
             m.settle_price = avg;
             m.records_used = found;
         } else if now >= p.settle_at + VOID_AFTER {
+            // A price is missing for good: the line, or too many of the averaged ones.
             m.outcome = Outcome::Void;
         } else {
             panic_with_error!(&env, Error::NotReady);
@@ -574,6 +638,22 @@ impl Markets {
     pub fn fee_to(env: Env) -> Address {
         env.storage().instance().get(&DataKey::FeeTo).unwrap()
     }
+}
+
+/// The oracle's price for exactly this period, never for a neighbour that it rounds to.
+fn price_at(oracle: &OracleClient, currency: &Symbol, ts: u64) -> Option<i128> {
+    let d = oracle.price(&Asset::Other(currency.clone()), &ts)?;
+    (d.timestamp == ts && d.price > 0).then_some(d.price)
+}
+
+/// The oracle's price at `line_at`, once that time has come.
+fn find_line(env: &Env, m: &Market) -> Option<i128> {
+    let at = m.params.line_at?;
+    if env.ledger().timestamp() < at {
+        return None; // an oracle that is ahead of the clock must not give the line away early
+    }
+    let oracle = OracleClient::new(env, &Markets::oracle(env.clone()));
+    price_at(&oracle, &m.params.currency, at)
 }
 
 /// `sha256(contract ‖ market_id ‖ user ‖ side ‖ salt)`.
