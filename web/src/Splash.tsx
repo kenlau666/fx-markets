@@ -2,7 +2,7 @@
 // may import them: that is what makes the first screen quick.
 import { useState } from "react";
 import { Envelope, SecurityTint } from "./Envelope";
-import { TopBar } from "./TopBar";
+import { TopBar, pageOf } from "./TopBar";
 
 /** What was asked for before the app could do it. The app picks this up when it starts. */
 export const early = { account: false };
@@ -11,20 +11,20 @@ const ACCOUNT_KEY = "fx-markets.testnet-account"; // as in account.ts
 const returning = () => localStorage.getItem(ACCOUNT_KEY) !== null;
 
 export function Splash({ failed }: { failed: boolean }) {
-  const route = location.hash.slice(1);
+  const page = pageOf(location.hash.slice(1));
   const [asked, setAsked] = useState(early.account);
   const start = () => { early.account = true; setAsked(true); };
-  const onMarkets = route !== "mine" && !route.startsWith("record-");
+  const onMarkets = page === "markets";
   return (
     <>
       <SecurityTint />
-      <TopBar page={onMarkets ? "markets" : route === "mine" ? "mine" : "record"}>
+      <TopBar page={page}>
         {!returning() && <button className="quiet" disabled={asked} onClick={start}>Create a test account</button>}
       </TopBar>
       <main>
         {failed && <p className="problem">The app didn't load. Check your connection, then reload the page.</p>}
         {onMarkets && !returning() && <Hero busy={asked} onStart={start} />}
-        {!failed && (onMarkets ? <ArenaLoading /> : <p className="loading">Loading from Stellar…</p>)}
+        {!failed && (onMarkets ? <ArenaLoading /> : <p className="loading">{page === "video" ? "Loading…" : "Loading from Stellar…"}</p>)}
       </main>
     </>
   );

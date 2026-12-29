@@ -13,7 +13,8 @@ import { MarketView } from "./MarketView";
 import { type History, loadHistory } from "./rates";
 import { sawWin, unseenWin } from "./picks";
 import { ArenaLoading, Hero, early } from "./Splash";
-import { TopBar } from "./TopBar";
+import { TopBar, pageOf } from "./TopBar";
+import { Video } from "./Video";
 import { WinDialog } from "./WinDialog";
 
 const MyBets = lazy(() => import("./MyBets").then((m) => ({ default: m.MyBets })));
@@ -48,9 +49,6 @@ export interface ViewProps {
   openAccount: () => void;
   refresh: () => Promise<void>;
 }
-
-/** `#mine`, `#record-<account>`, or a market (see MarketView). */
-const pageOf = (route: string) => (route === "mine" ? "mine" : route.startsWith("record-") ? "record" : "markets");
 
 /** The current Unix time, ticking every second. */
 function useNow() {
@@ -209,6 +207,7 @@ export function App() {
         )}
         <Suspense fallback={<p className="loading">Loading…</p>}>
           {page === "record" && <RecordView key={route} user={route.slice("record-".length)} me={me} now={now} />}
+          {page === "video" && <Video />}
           {page === "mine" && !world && !loadError && <p className="loading">Loading your bets from Stellar…</p>}
           {page === "mine" && world && <MyBets world={world} {...shared} />}
           {page === "markets" && !world && !loadError && (

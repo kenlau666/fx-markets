@@ -4,14 +4,21 @@ import { Logo } from "./Envelope";
 import { sfx } from "./sfx";
 import "./music";
 
+export type Page = "markets" | "mine" | "record" | "video";
+
+/** `#mine`, `#video`, `#record-<account>`, or a market (see MarketView). */
+export const pageOf = (route: string): Page =>
+  route === "mine" || route === "video" ? route : route.startsWith("record-") ? "record" : "markets";
+
 /** The header, which is the same before and after the app has loaded. */
-export function TopBar({ page, children }: { page: "markets" | "mine" | "record"; children?: ReactNode }) {
+export function TopBar({ page, children }: { page: Page; children?: ReactNode }) {
   return (
     <header className="bar">
       <a className="name" href="#"><Logo /> fx-markets</a>
       <nav className="sections" aria-label="Main">
         <a href="#" aria-current={page === "markets" ? "page" : undefined}>Markets</a>
         <a href="#mine" aria-current={page === "mine" ? "page" : undefined}>My bets</a>
+        <a href="#video" aria-current={page === "video" ? "page" : undefined}>Video</a>
       </nav>
       <Sound />
       <div className="purse">{children}</div>
