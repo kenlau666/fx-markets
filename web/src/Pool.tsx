@@ -86,7 +86,7 @@ export function PoolNotes({ market: m, opening, me, now, chosen }: {
       {detail && <OnChain market={m} bet={detail} mine={detail.user === me} />}
       {crowd && (
         <p className="hint">
-          Without the house's money: {crowd.people} accounts put {dollars(crowd.above)} on
+          Without the house's money: {crowd.people} accounts put {dollars(crowd.above)} on{" "}
           {sideOf(m, "above")} and {dollars(crowd.below)} on {sideOf(m, "below")}, and none of them could see the others' picks.
         </p>
       )}

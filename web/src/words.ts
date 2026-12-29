@@ -61,8 +61,8 @@ export function inAll(m: Market, bets: Pick<Bet, "stake" | "pick">[], feeBps: nu
   return net === null ? null : `You bet on both sides here: ${change(net)} in all.`;
 }
 
-/** The side of the line a rate is on, or null if there is no line. */
+/** The side of the line a rate is on, or null if it is on neither or there is no line. */
 export function placeFrom(m: Asked, value: number): Place | null {
   const line = lineOf(m);
-  return line === null ? null : value >= line ? "above" : "below";
+  return line === null || value === line ? null : value >= line ? "above" : "below";
 }

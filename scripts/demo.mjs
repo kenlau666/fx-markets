@@ -217,7 +217,7 @@ async function main() {
     bets: players.map((p) => ({ player: p.name, account: p.key.publicKey(), pick: p.side, stake: tusdFmt(p.stake), paid: tusdFmt(p.owed) })),
     balances: Object.fromEntries(Object.entries(got).map(([k, v]) => [k, tusdFmt(v)])),
   });
-  const stamp = run.startedAt.slice(0, 16).replace(":", "");
+  const stamp = run.startedAt.slice(0, 19).replaceAll(":", ""); // to the second: two runs may start together
   const out = new URL(`../deployments/demo-${stamp}.json`, import.meta.url);
   writeFileSync(out, JSON.stringify(run, null, 2) + "\n");
   console.log(bold("\nDEMO PASSED.") + ` Every transaction is on testnet; hashes are in ${out.pathname}`);

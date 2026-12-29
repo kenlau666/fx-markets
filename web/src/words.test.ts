@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Market, toOraclePrice } from "@fx-markets/client";
-import { bothSides, endedOf, inAll, labelOf, lineOf, netOf, question, whenOf } from "./words.ts";
+import { bothSides, endedOf, inAll, labelOf, lineOf, netOf, placeFrom, question, whenOf } from "./words.ts";
 
 const usd = (n: number) => BigInt(Math.round(n * 1e7));
 const T = Date.UTC(2026, 11, 30, 10) / 1000;
@@ -20,6 +20,7 @@ test("until it has started, a round has no line, and says up or down", () => {
   assert.equal(whenOf(round), "Wed 30 Dec, 10:05 to 10:15 UTC");
   assert.equal(whenOf({ ...round, settleAt: T + 300 + 86_400 }), "Wed 30 Dec, 10:05 to Thu 31 Dec, 10:05 UTC");
   assert.equal(endedOf(round), null);
+  assert.deepEqual([placeFrom(round, 5.7), placeFrom(started, 5.7), placeFrom(started, 5.6), placeFrom(started, lineOf(started)!)], [null, "above", "below", null]);
 });
 
 test("a market with a line from the start still says above or below it", () => {
