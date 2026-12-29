@@ -187,6 +187,7 @@ function BetForm({ market: m, account, balance, busy, act, connect, side, setSid
 }) {
   const [stake, setStake] = useState("10");
   const amount = BigInt(Math.round((Number(stake) || 0) * 100)) * (UNIT / 100n);
+  const hours = Math.round((m.settleAt - m.closeAt) / 3600);
   const problem = side ? stakeProblem(amount, MIN_STAKE, balance ?? null) : "Pick a side";
 
   const bet = async () => {
@@ -256,7 +257,7 @@ function BetForm({ market: m, account, balance, busy, act, connect, side, setSid
         Win, and you get your stake back plus a share of the losing stakes. How big a share, nobody knows until the seals open.{" "}
         {isQuick(m)
           ? `Betting closes two minutes before the price, and payouts follow about ${SETTLE_DELAY / 60 + 1} minutes after it.`
-          : `Betting closes ${Math.round((m.settleAt - m.closeAt) / 3600)} hours before the price, so that waiting until the last minute helps less.`}
+          : `Betting closes ${hours === 1 ? "an hour" : `${hours} hours`} before the price, so that waiting until the last minute helps less.`}
       </p>
     </div>
   );
