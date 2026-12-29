@@ -39,7 +39,7 @@ To bet in the app:
 
 "My bets" follows each bet from sealed to paid. You don't have to come back or sign again to be paid.
 
-**Short of time?** A **quick market** goes from bet to payout in about 16 to 26 minutes. One settles every ten minutes, on a currency, or on bitcoin, ether or lumens while currency markets are shut (weekends, Christmas Day and New Year's Day). There is none when no price is moving, or for up to half an hour while our keeper hands over to its next run (every six hours or so). When there is none, the app says so.
+**Short of time?** A **quick market** goes from bet to payout in about 16 to 26 minutes. One settles every ten minutes, on a currency, or on bitcoin, ether or lumens while currency markets are shut (weekends, Christmas Day and New Year's Day). No coin round has run on the shared contract yet: the first is due at 00:00 UTC on 1 January 2027. There is no quick market when no price is moving, or for up to half an hour while our keeper hands over to its next run (every six hours or so). When there is none, the app says so.
 
 For the contracts you need Rust and the stellar CLI 30+: `cargo test` and `stellar contract build`.
 
@@ -49,9 +49,9 @@ For the contracts you need Rust and the stellar CLI 30+: `cargo test` and `stell
 
 You can still show how you have done. **Every account has a public track record**, with a link to share: markets won, profit, and each result, read from the chain. Your next pick stays sealed on it like everywhere else. It is evidence, not proof of skill: one person can share the best of many accounts, and betting late makes winning easier. Quick markets are scored apart, because a bot could win dozens of them a day that way. The page says all this.
 
-![A track record: one longer market still sealed, and three quick markets, one won, one lost and one not settled yet, scored apart](docs/record.jpg)
+![A track record: one longer market, won, and three quick markets, two won and one lost, scored apart](docs/record.jpg)
 
-*One of our own test accounts, on the live app. Its longer bet is still sealed.*
+*One of our own test accounts, on the live app.*
 
 It also suits a group that wants to know what each member really thinks. Everyone commits before anyone sees anyone else's answer.
 
@@ -113,7 +113,7 @@ Winners share the losing stakes by size alone, so waiting costs nothing and tell
 
 This helps, but doesn't solve it. We replayed our rules on mainnet prices from 21 to 28 December 2026, always taking the side the rate was on as betting closed. That was right about 8 times in 10, on longer markets (82 of 100) and quick ones (549 of 669) alike. Skipping the close calls made it about 9 in 10 (`node scripts/replay.mjs`). Quick markets come round every ten minutes, so there it adds up fastest.
 
-**The next version, not live: early bets win more.** We've written and tested a contract that shares the losing stakes by stake × (time left until closing)². On the same week of prices, $10 against our house money alone would have gone like this. The house stakes $10 or $25 a side today, and would stake $50.
+**The next version, not live: early bets win more than late ones.** We've written and tested a contract that shares the losing stakes by stake × (time left until closing)². It is on the [`early-bets` branch](https://github.com/kenlau666/fx-markets/tree/early-bets): in a clone, `git switch early-bets && cargo test`. On the same week of prices, $10 against our house money alone would have gone like this. The house stakes $10 or $25 a side today, and would stake $50.
 
 | $10 bet placed | A win adds today, quick / longer | A win would add | Following the rate makes today, quick / longer | It would make |
 |---|---|---|---|---|
@@ -121,6 +121,8 @@ This helps, but doesn't solve it. We replayed our rules on mainnet prices from 2
 | Halfway | $4.90 / $7.00 | $2.33 | +$0.67 / +$3.60 | -$1.17 / -$0.13 |
 | At closing | $4.90 / $7.00 | $0.00 | +$2.23 / +$3.94 | -$1.79 / -$1.80 |
 | At a random moment | $4.90 / $7.00 | $2.93 | +$0.23 / +$3.00 | -$1.36 / -$0.25 |
+
+The higher win for an opening bet comes from the larger house stake. With the stake unchanged, an opening bet against house money alone would win what it does today, $4.90 or $7.00, and later bets would win less.
 
 So following the rate late would stop paying. But someone who arrives partway, with a view of their own, would win less than they do today. That is why we haven't switched: first, most people need to be able to join a round near its start.
 

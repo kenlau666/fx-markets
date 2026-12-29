@@ -62,7 +62,7 @@ The mirror's read functions match Reflector v7 (`lastprice`, `price`, `prices`, 
 
 ## Coins, while currency markets are shut
 
-Currencies don't trade at weekends, on Christmas Day or on New Year's Day. A quick market that settles then is on bitcoin, ether or lumens, whichever has moved most in the last hour and a half. There are no longer markets on coins, and none on weekdays.
+Currencies don't trade at weekends, on Christmas Day or on New Year's Day. A quick market that settles then is on bitcoin, ether or lumens, whichever has moved most in the last hour and a half. There are no longer markets on coins, and none on weekdays. As of 29 December 2026 no coin round has run on the shared contract: the first is due at 00:00 UTC on 1 January.
 
 - **When:** from Friday 21:00 to Sunday 22:00 UTC, and all of 25 December and 1 January. The settlement time decides, so the last round on a currency that week settles at 20:50 on Friday.
 - **Prices:** Reflector's crypto oracle on mainnet, copied like the currencies. The keeper starts two and a half hours early, to see how much each coin moves, and stops when the last round is settled. If one of the two oracles is down, the other's markets still settle. A price waits an hour for the oracle that is in use at the time, and four minutes for the other. What is still missing then can't be added later, so a market that needs it is refunded.
