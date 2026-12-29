@@ -2,7 +2,7 @@
 
 **Bet on a currency. Nobody sees your pick until betting closes.** fx-markets is a private prediction market on Stellar for emerging-market currencies. Picks are sealed with timelock encryption, open by themselves when betting closes, and settle on Reflector's FX oracle. Built for **Stellar Hacks: Full Orbit**.
 
-**Try it in your browser: [kenlau666.github.io/fx-markets](https://kenlau666.github.io/fx-markets/)**. It runs on Stellar testnet with test money, and needs no wallet or sign-up.
+**Try it in your browser: [kenlau666.github.io/fx-markets](https://kenlau666.github.io/fx-markets/)**. It runs on Stellar testnet with test money. Anyone can look around; to bet, connect the [Varial](https://varialwallet.com) wallet (called Freighter until October 2026), set to Testnet.
 
 **Watch the idea in a minute** (with sound). The round in it is a real one on testnet, with the waiting cut; the house and both players are ours, and [this is its settlement](https://stellar.expert/explorer/testnet/tx/95c6afd81a17e3273026fb3e21f3e96072e214a16d90d69a899c4ed95e2beff1).
 
@@ -20,7 +20,7 @@
 
 ## How to run
 
-You need Node 22+; no wallet, no keys, no Rust.
+You need Node 22+. The commands below need no wallet, no keys and no Rust; betting in the app needs Varial.
 
 ```sh
 npm run app       # the web app from your copy, on http://localhost:5173
@@ -29,7 +29,13 @@ npm run verify    # compare our testnet prices with Reflector on mainnet
 npm ci && npm test
 ```
 
-In the app, "Create a test account" gives you an account in your browser with 1,000 test dollars. Pick a market, choose above or below, and bet. "My bets" follows each bet from sealed to paid.
+To bet in the app:
+
+1. Install the Varial browser extension, create a wallet, and switch it to **Testnet**.
+2. Press "Connect wallet". The app gets you test XLM for fees, then Varial asks you to approve two things: holding our test dollars, and collecting 1,000 of them.
+3. Pick a market, choose above or below, and approve the bet. The wallet gets the stake and the sealed pick, never your side.
+
+"My bets" follows each bet from sealed to paid. You don't have to come back or sign again to be paid.
 
 **Short of time?** A **quick market** goes from bet to payout in about 16 to 26 minutes. One settles every ten minutes while currency markets are open, but not when no currency is moving, or for up to half an hour while our keeper hands over to its next run (every six hours or so). When there is none, the app says so.
 
@@ -127,7 +133,7 @@ All IDs are also in [`deployments/testnet.json`](deployments/testnet.json).
 | Sealed picks | Real: drand's production network | Same |
 | Prices | Mainnet Reflector prices, copied by our relayer into a mirror oracle. It could write a false one; `npm run verify` checks | Reflector directly, no relayer |
 | Money | TUSD, a test token we issue | A real stablecoin such as USDC |
-| Accounts | A throwaway account the app keeps in your browser | A wallet; not built yet |
+| Accounts | The player's own wallet, Varial, on Testnet. The app never sees a key | Same wallet, on the public network |
 
 Known limits:
 - **Busy moments.** Bets that arrive together compete for the same storage slot, so each reserves the next 15 too, and is sent again if it certainly didn't run. On testnet on 28 Dec 2026, 16 bets at once all landed in each of nine rounds (median 5 to 25 seconds, slowest 65), and 40 at once in each of three (median 25 to 30, slowest 65). We haven't tried more. To measure it: `npm ci && node scripts/rush.mjs 16 3`.

@@ -1,4 +1,5 @@
 import { MARKET_ERRORS, TxError } from "@fx-markets/client";
+import { WalletError } from "./wallet";
 
 const NOT_ENOUGH = "This account doesn't have enough test dollars for that.";
 const TOKEN_BALANCE_TOO_LOW = 10;
@@ -11,6 +12,7 @@ export function errorText(e: unknown): string {
 
 /** Turn a failed call into a sentence that says what to do. Errors start with the method's name. */
 export function explain(e: unknown): string {
+  if (e instanceof WalletError) return e.message;
   const text = errorText(e);
   const code = Number(/Error\(Contract, #(\d+)\)/.exec(text)?.[1]);
   if (text.startsWith("drip") && code === 2) {
@@ -21,6 +23,7 @@ export function explain(e: unknown): string {
   if (known) return known;
   if (e instanceof TxError) {
     if (text.includes("txTooLate")) return "Stellar says this arrived too late. Check that your device's clock is right, then try again.";
+    if (text.includes("txBadAuth")) return "Stellar didn't accept the signature. Check that Varial is on Testnet and on the account you connected.";
     return e.outcome === "unknown"
       ? "Stellar hasn't answered, so this may or may not have gone through."
       : "The network was too busy to take it. Nothing was taken from your account, so you can try again.";

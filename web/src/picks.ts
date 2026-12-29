@@ -21,11 +21,11 @@ export function rememberedPick(b: Bet): Side | undefined {
 
 const winKey = (b: Bet) => `fx-markets.win-seen.${MARKETS}.${b.marketId}.${b.id}`;
 
-/** A winning bet that has been paid, and that this browser hasn't celebrated yet. */
+/** A winning bet made in this browser, that has been paid and not yet celebrated. */
 export function unseenWin(w: World): { bet: Bet; market: Market } | undefined {
   for (const bet of w.mine) {
     const market = w.markets.get(bet.marketId);
-    if (!market || !bet.paid || localStorage.getItem(winKey(bet))) continue;
+    if (!market || !bet.paid || !rememberedPick(bet) || localStorage.getItem(winKey(bet))) continue;
     if (bet.pick === market.outcome && payoutOf(market, bet, FEE_BPS) > bet.stake) return { bet, market };
   }
 }

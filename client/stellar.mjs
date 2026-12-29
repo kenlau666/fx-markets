@@ -17,6 +17,11 @@ const env = typeof process === "undefined" ? {} : process.env;
 
 /** @typedef {{ rpcUrl: string, passphrase: string }} Network */
 
+/**
+ * Whoever signs: a key we hold, or a wallet that asks its owner first and returns the signed XDR.
+ * @typedef {Keypair | { publicKey: () => string, signTransaction: (xdr: string) => Promise<string> }} Signer
+ */
+
 export const MAINNET = {
   rpcUrl: env.MAINNET_RPC_URL ?? "https://mainnet.sorobanrpc.com",
   passphrase: "Public Global Stellar Network ; September 2015",
@@ -232,12 +237,12 @@ const entryKey = (contractId, key) =>
  * Sign and submit a contract call, then wait for the result.
  * @param {Network} net
  * @param {string} contractId
- * @param {Keypair} keypair
+ * @param {Signer} signer
  * @param {string} method
  * @param {...xdr.ScVal} args
  */
-export function invoke(net, contractId, keypair, method, ...args) {
-  return submit(net, keypair, new Contract(contractId).call(method, ...args), method);
+export function invoke(net, contractId, signer, method, ...args) {
+  return submit(net, signer, new Contract(contractId).call(method, ...args), method);
 }
 
 /**
@@ -253,13 +258,13 @@ export function invoke(net, contractId, keypair, method, ...args) {
  * names the storage it may write in advance, so name more of it than the simulation did.
  * @param {Network} net
  * @param {string} contractId
- * @param {Keypair} keypair
+ * @param {Signer} signer
  * @param {string} method
  * @param {xdr.ScVal[]} args
  * @param {(simulated: any) => Spare<xdr.ScVal>} spare Given the simulation's result.
  */
-export function invokeWithSpare(net, contractId, keypair, method, args, spare) {
-  return submit(net, keypair, new Contract(contractId).call(method, ...args), method, (simulated) => {
+export function invokeWithSpare(net, contractId, signer, method, args, spare) {
+  return submit(net, signer, new Contract(contractId).call(method, ...args), method, (simulated) => {
     const { keys, bytesEach } = spare(simulated);
     return { keys: keys.map((key) => entryKey(contractId, key)), bytesEach };
   });
@@ -267,6 +272,8 @@ export function invokeWithSpare(net, contractId, keypair, method, args, spare) {
 
 /** The network drops a transaction it hasn't fitted in after about four ledgers (20 s). */
 const TX_SECONDS = 40;
+/** The same, when someone has to read it and approve it in a wallet first. */
+export const WALLET_TX_SECONDS = 180;
 /** Most we offer to get into a busy ledger, in stroops (0.01 XLM). The network charges the going rate. */
 export const INCLUSION_FEE = "100000";
 const SUBMIT_TRIES = 3;
@@ -275,35 +282,53 @@ const SPARE_SLOT_FEE = 5_000n;
 /** Extra instructions for a call that runs on a different state than it was simulated on. */
 const INSTRUCTION_LEEWAY = 2_000_000;
 
+/** @param {Signer} signer @returns {signer is Exclude<Signer, Keypair>} */
+const asksFirst = (signer) => "signTransaction" in signer;
+
+/**
+ * The transaction with this signer's signature on it.
+ * @param {Network} net
+ * @param {import("@stellar/stellar-sdk").Transaction} tx
+ * @param {Signer} signer
+ */
+export async function signedBy(net, tx, signer) {
+  if (asksFirst(signer)) {
+    const xdr = await signer.signTransaction(tx.toXDR());
+    return /** @type {import("@stellar/stellar-sdk").Transaction} */ (TransactionBuilder.fromXDR(xdr, net.passphrase));
+  }
+  tx.sign(signer);
+  return tx;
+}
+
 /**
  * Sign and submit one Soroban operation (call, upload, deploy) and wait for it. If it
  * certainly never reached a ledger, it is built again and sent again.
  * @param {Network} net
- * @param {Keypair} keypair
+ * @param {Signer} signer
  * @param {xdr.Operation} op
  * @param {string} [label] Named in errors.
  * @param {(simulated: any) => Spare<xdr.LedgerKey>} [spare] See `invokeWithSpare`.
  * @returns {Promise<{ hash: string, value: any }>}
  */
-export function submit(net, keypair, op, label = "transaction", spare = undefined) {
-  return sendAgain(() => submitOnce(net, keypair, op, label, spare), {
+export function submit(net, signer, op, label = "transaction", spare = undefined) {
+  return sendAgain(() => submitOnce(net, signer, op, label, spare), {
     after: NEVER_RAN, tries: SUBMIT_TRIES, pause: () => sleep(1000 * Math.random()),
   });
 }
 
 /**
  * @param {Network} net
- * @param {Keypair} keypair
+ * @param {Signer} signer
  * @param {xdr.Operation} op
  * @param {string} label
  * @param {(simulated: any) => Spare<xdr.LedgerKey>} [spare]
  */
-async function submitOnce(net, keypair, op, label, spare) {
+async function submitOnce(net, signer, op, label, spare) {
   const server = rpcServer(net);
-  const source = await server.getAccount(keypair.publicKey());
+  const source = await server.getAccount(signer.publicKey());
   const tx = new TransactionBuilder(source, { fee: INCLUSION_FEE, networkPassphrase: net.passphrase })
     .addOperation(op)
-    .setTimeout(TX_SECONDS)
+    .setTimeout(asksFirst(signer) ? WALLET_TX_SECONDS : TX_SECONDS)
     .build();
   const sim = await server.simulateTransaction(tx, spare && { cpuInstructions: INSTRUCTION_LEEWAY });
   if (rpc.Api.isSimulationError(sim)) throw new Error(`${label}: ${sim.error}`);
@@ -316,8 +341,7 @@ async function submitOnce(net, keypair, op, label, spare) {
       .setResourceFee((resourceFee + BigInt(keys.length) * SPARE_SLOT_FEE).toString());
   }
   const prepared = rpc.assembleTransaction(tx, sim).build();
-  prepared.sign(keypair);
-  const { hash, returnValue } = await sendAndWait(server, prepared, label);
+  const { hash, returnValue } = await sendAndWait(server, await signedBy(net, prepared, signer), label);
   return { hash, value: returnValue ? scValToNative(returnValue) : undefined };
 }
 

@@ -16,7 +16,7 @@ import { Outcome } from "./Ticket";
 export function SealDialog({ sealing, market: m, mine, now, onClose }: {
   sealing: Sealing; market: Market; mine: Bet[]; now: number; onClose: () => void;
 }) {
-  const { side, stake, commitment, hash, error } = sealing;
+  const { side, stake, commitment, approved, hash, error } = sealing;
   const state = sealingState(sealing, mine);
   const placed = state === "placed";
   const onChain = mine.find((b) => b.commitment === commitment);
@@ -58,7 +58,8 @@ export function SealDialog({ sealing, market: m, mine, now, onClose }: {
                 ? `Everyone can now see that you picked ${wordFor(side)}. The market settles after ${dayTime(m.settleAt + SETTLE_DELAY)}, and winners are paid without coming back.`
                 : resultOf(m, side, stake, now),
             }[stage]
-              : `Your pick is locked on this device. Sending the envelope and ${dollars(stake)} to Stellar…`}
+              : approved ? `Approved. Sending the envelope and ${dollars(stake)} to Stellar…`
+                : `Your pick is locked on this device. Now approve the bet in Varial. It gets ${dollars(stake)} and the sealed pick, never your side.`}
         </p>
       </div>
       {placed && stage !== "readable" && ciphertext && (

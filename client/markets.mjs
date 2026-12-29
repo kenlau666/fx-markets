@@ -6,7 +6,7 @@ import { openSeal, sealPick } from "./seal.mjs";
 
 /** @import { Side } from "./seal.mjs" */
 /** @import { TxError } from "./stellar.mjs" */
-/** @import { Keypair } from "@stellar/stellar-sdk" */
+/** @import { Signer } from "./stellar.mjs" */
 
 /** Token units in 1 TUSD. */
 export const UNIT = 10_000_000n;
@@ -184,15 +184,15 @@ const BET_TRIES = 6;
  * It is sent again only when the last try certainly moved no money. A `TxError` with the
  * outcome "unknown" means the bet may be on the chain: look for its commitment there.
  * @param {string} contract
- * @param {Keypair} keypair
+ * @param {Signer} signer
  * @param {{ id: number, closeAt: number }} market
  * @param {Side} side
  * @param {bigint} stake
  * @param {{ onSealed?: (commitment: string) => void, onRetry?: (e: TxError) => void }} [on]
  *   `onSealed` gets the bet's hash before anything is sent, so the pick can be kept with it.
  */
-export async function placeBet(contract, keypair, market, side, stake, on = {}) {
-  const user = keypair.publicKey();
+export async function placeBet(contract, signer, market, side, stake, on = {}) {
+  const user = signer.publicKey();
   const { commitment, sealed } = await sealPick({ contract, marketId: market.id, user }, side, market.closeAt);
   on.onSealed?.(Buffer.from(commitment).toString("hex"));
   const args = [address(user), u64(market.id), i128(stake), xdr.ScVal.scvBytes(commitment), xdr.ScVal.scvBytes(sealed)];
@@ -200,7 +200,7 @@ export async function placeBet(contract, keypair, market, side, stake, on = {}) 
     keys: Array.from({ length: SPARE_SLOTS }, (_, i) => key("Bet", u64(market.id), u32(betId + 1 + i))),
     bytesEach: BET_BYTES,
   });
-  return sendAgain(() => invokeWithSpare(TESTNET, contract, keypair, "bet", args, spareSlots), {
+  return sendAgain(() => invokeWithSpare(TESTNET, contract, signer, "bet", args, spareSlots), {
     after: CHANGED_NOTHING, tries: BET_TRIES, onRetry: on.onRetry,
     pause: (tries) => new Promise((r) => setTimeout(r, Math.random() * 4000 * tries)), // spread them out
   });
@@ -209,13 +209,13 @@ export async function placeBet(contract, keypair, market, side, stake, on = {}) 
 /**
  * Decrypt a bet's seal and open its pick on-chain. Anyone can, once betting has closed.
  * @param {string} contract
- * @param {Keypair} keypair Pays the network fee.
+ * @param {Signer} signer Pays the network fee.
  * @param {Bet} bet
  */
-export async function openBet(contract, keypair, bet) {
+export async function openBet(contract, signer, bet) {
   const { side, salt } = await openSeal(bet.sealed);
   const { hash } = await invoke(
-    TESTNET, contract, keypair, "open",
+    TESTNET, contract, signer, "open",
     u64(bet.marketId), u32(bet.id), key(side), xdr.ScVal.scvBytes(salt),
   );
   return { side, hash };

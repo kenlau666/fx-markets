@@ -1,6 +1,5 @@
-import type { Keypair } from "@stellar/stellar-sdk";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
-import { balanceOf, collectTestDollars, savedAccount, setUpAccount } from "./account";
+import { balanceOf, collectTestDollars, fund } from "./account";
 import { type Activity, loadActivity } from "./activity";
 import { MAINNET_ORACLE, MARKETS, MIRROR, contractUrl, txUrl } from "./config";
 import { Ticker } from "./ActivityFeed";
@@ -12,9 +11,12 @@ import { type World, isBusy, loadWorld, withHistory } from "./market";
 import { MarketView } from "./MarketView";
 import { type History, loadHistory } from "./rates";
 import { sawWin, unseenWin } from "./picks";
-import { ArenaLoading, Hero, early } from "./Splash";
+import { shorten } from "./Pool";
+import { ArenaLoading, Hero, early, returning } from "./Splash";
 import { TopBar, pageOf } from "./TopBar";
 import { Video } from "./Video";
+import { type Wallet, WalletError, connectWallet, disconnectWallet, knownWallet, watchWallet } from "./wallet";
+import { WalletDialog } from "./WalletDialog";
 import { WinDialog } from "./WinDialog";
 
 const MyBets = lazy(() => import("./MyBets").then((m) => ({ default: m.MyBets })));
@@ -33,20 +35,22 @@ interface Notice {
 
 /**
  * Runs one action at a time, shows progress and reloads. Reports the result as a message
- * unless `done` is null, for callers that show it themselves. Resolves to the error, if any.
+ * unless `done` is null, for callers that show it themselves.
  */
-export type Act = (progress: string, done: string | null, action: () => Promise<{ hash: string }>) => Promise<string | null>;
+export type Act = (progress: string, done: string | null, action: () => Promise<{ hash: string }>) => Promise<void>;
 
 export interface ViewProps {
   world: World;
   history: History | null;
   activity: Activity[];
-  account: Keypair | null;
-  balance: bigint | null;
+  account: Wallet | null;
+  /** Test dollars. Null if the account can't hold them yet, undefined until we know. */
+  balance: bigint | null | undefined;
   busy: boolean;
   now: number;
   act: Act;
-  openAccount: () => void;
+  /** Connect a wallet, and give it test dollars if it has none. */
+  connect: () => void;
   refresh: () => Promise<void>;
 }
 
@@ -65,8 +69,9 @@ function useNow() {
 
 export function App() {
   const [route, setRoute] = useState(() => location.hash.slice(1));
-  const [account, setAccount] = useState<Keypair | null>(null);
-  const [balance, setBalance] = useState<bigint | null>(null);
+  const [account, setAccount] = useState<Wallet | null>(null);
+  const [balance, setBalance] = useState<bigint | null>();
+  const [walletDialog, setWalletDialog] = useState<"missing" | "network" | "account" | null>(null);
   const [loaded, setLoaded] = useState<World | null>(null);
   const [history, setHistory] = useState<History | null>(null); // null until the first try
   const [activity, setActivity] = useState<Activity[]>([]);
@@ -83,7 +88,7 @@ export function App() {
     loadHistory().then(setHistory, () => setHistory((h) => h ?? {}));
     loadActivity().then(setActivity, () => {});
     try {
-      const [w, b] = await Promise.all([loadWorld(me), me ? balanceOf(me) : null]);
+      const [w, b] = await Promise.all([loadWorld(me), me ? balanceOf(me) : undefined]);
       setLoaded(w);
       setBalance(b);
       setLoadError(null);
@@ -103,10 +108,9 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    // An account saved by an interrupted setup can't hold test dollars yet.
-    const saved = savedAccount();
-    if (saved) balanceOf(saved.publicKey()).then((b) => b !== null && setAccount(saved), () => setAccount(saved));
+    knownWallet().then((w) => w && setAccount(w), () => {});
   }, []);
+  useEffect(() => (me ? watchWallet(me, switchTo) : undefined), [me]);
 
   const eventful = loaded !== null && isBusy(loaded, now);
   useEffect(() => { refresh(); }, [refresh]);
@@ -123,42 +127,55 @@ export function App() {
   }, [notice]);
 
   const act: Act = async (progress, done, action) => {
-    let error: string | null = null;
     setBusy(done ? progress : "");
     setNotice(null);
     try {
       const { hash } = await action();
       if (done) setNotice({ text: done, hash });
     } catch (e) {
-      error = explain(e);
-      if (done) setNotice({ text: error, bad: true });
+      if (done) setNotice({ text: explain(e), bad: true });
     }
     await refresh();
     setBusy(null);
-    return error;
   };
 
-  const openAccount = async () => {
+  const switchTo = (w: Wallet | null) => {
+    setAccount(w);
+    setBalance(undefined);
+  };
+
+  const connect = async () => {
     setNotice(null);
-    setBusy("Creating a testnet account");
+    setWalletDialog(null);
+    setBusy("Connecting to Varial");
     try {
-      setAccount(await setUpAccount(setBusy));
-      setNotice({ text: "Your test account is ready, with test dollars to spend." });
+      const wallet = account ?? (await connectWallet());
+      if (!account) switchTo(wallet);
+      await fund(wallet, setBusy);
+      setBalance(await balanceOf(wallet.publicKey()));
+      setNotice({ text: "Your wallet is connected, with test dollars to bet." });
     } catch (e) {
-      setNotice({ text: explain(e), bad: true });
+      if (e instanceof WalletError && (e.reason === "missing" || e.reason === "network")) setWalletDialog(e.reason);
+      else setNotice({ text: explain(e), bad: true });
     }
     setBusy(null);
+  };
+
+  const disconnect = () => {
+    setWalletDialog(null);
+    switchTo(null);
+    disconnectWallet().catch(() => {});
   };
 
   // Pressed on the first screen, before any of this had loaded.
   useEffect(() => {
-    if (!early.account) return;
-    early.account = false;
-    if (!savedAccount()) openAccount();
+    if (!early.connect) return;
+    early.connect = false;
+    connect();
   }, []);
 
   const line = useLine();
-  const shared = { account, balance, busy: busy !== null, act, openAccount, refresh, now, history, activity };
+  const shared = { account, balance, busy: busy !== null, act, connect, refresh, now, history, activity };
   const win = useMemo(() => world && unseenWin(world), [world, wins]);
   const winKey = win ? `${win.market.id}.${win.bet.id}` : null;
   // The announcer goes first. Once the win is up, later announcements don't take it down.
@@ -175,18 +192,11 @@ export function App() {
       <SecurityTint />
       <TopBar page={page}>
         {account ? (
-          <>
-            <span><strong>{balance === null ? "…" : dollars(balance)}</strong> test<span className="wide"> dollars</span></span>
-            <button
-              className="quiet"
-              disabled={busy !== null}
-              onClick={() => act("Collecting test dollars", "Collected 1,000 test dollars.", () => collectTestDollars(account))}
-            >
-              Get more
-            </button>
-          </>
+          <button className="quiet wallet" aria-label="Your wallet" onClick={() => setWalletDialog("account")}>
+            {balance !== undefined && <strong>{dollars(balance ?? 0n)}</strong>} {shorten(account.publicKey())}
+          </button>
         ) : (
-          <button className="quiet" disabled={busy !== null} onClick={openAccount}>Create a test account</button>
+          <button className="quiet" disabled={busy !== null} onClick={connect}>Connect wallet</button>
         )}
       </TopBar>
       {page === "markets" && <Ticker {...{ activity, now, me }} markets={world?.markets ?? new Map()} />}
@@ -212,7 +222,7 @@ export function App() {
           {page === "mine" && world && <MyBets world={world} {...shared} />}
           {page === "markets" && !world && !loadError && (
             <>
-              {!savedAccount() && <Hero busy={busy !== null} onStart={openAccount} />}
+              {!returning() && <Hero busy={busy !== null} onStart={connect} />}
               <ArenaLoading />
             </>
           )}
@@ -222,7 +232,7 @@ export function App() {
 
       <footer>
         <p>
-          This runs on Stellar's test network with test money. Your test account is stored only in this browser. Stakes and accounts are public; only the pick is hidden, until betting closes.
+          This runs on Stellar's test network with test money. Your wallet signs every transaction, and this page never sees your keys. Stakes and accounts are public; only the pick is hidden, until betting closes.
         </p>
         <p>
           Settlement prices are Reflector's mainnet prices, copied to testnet by our relayer. Check it yourself:{" "}
@@ -233,6 +243,13 @@ export function App() {
       </footer>
 
       <Announcer />
+      {walletDialog && (
+        <WalletDialog
+          key={walletDialog} show={walletDialog} {...{ account, balance, connect, disconnect }}
+          busy={busy !== null} onClose={() => setWalletDialog(null)}
+          collect={() => { setWalletDialog(null); act("Approve in Varial, to collect 1,000 test dollars", "Collected 1,000 test dollars.", () => collectTestDollars(account!)); }}
+        />
+      )}
       {win && celebrated === winKey && (
         <WinDialog key={winKey} {...win} onClose={() => { sawWin(win.bet); setWins(wins + 1); }} />
       )}

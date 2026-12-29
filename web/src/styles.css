@@ -359,6 +359,9 @@ code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.8rem
 .moment figcaption { font-size: 0.875rem; font-weight: 700; }
 .moment-actions { display: flex; align-items: center; justify-content: center; gap: 20px; min-height: 50px; }
 .moment .primary { padding-inline: 2em; }
+.moment > .close { position: absolute; top: 8px; right: 8px; padding: 0 10px; border: 0; box-shadow: none; background: none; font-size: 1.4rem; }
+.wallet-steps { padding-left: 1.4em; list-style: decimal; text-align: left; }
+.wallet-steps li + li { margin-top: 8px; }
 .moment.win { box-shadow: 10px 10px 0 var(--above); }
 
 .announcer { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; padding: 0; border: 0; background: none; overflow: hidden; pointer-events: none; place-items: center; }

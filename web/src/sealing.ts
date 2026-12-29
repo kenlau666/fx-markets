@@ -7,6 +7,8 @@ export interface Sealing {
   stake: bigint;
   /** The bet's hash, once the pick is sealed. It finds the bet on the chain, whatever happens. */
   commitment?: string;
+  /** The player has approved it in the wallet. */
+  approved?: boolean;
   hash?: string;
   /** Why sending it failed, in words, and whether it may have landed all the same. */
   error?: { text: string; unsure: boolean };

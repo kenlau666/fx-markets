@@ -10,7 +10,7 @@ import { LateNotice } from "./LateNotice";
 import { Arrow } from "./Ticket";
 import { rememberedPick } from "./picks";
 
-export function MyBets({ world, account, busy, now, act, openAccount }: ViewProps) {
+export function MyBets({ world, account, busy, now, act, connect }: ViewProps) {
   const rows = world.mine.flatMap((bet) => {
     const market = world.markets.get(bet.marketId);
     return market ? [{ bet, market, state: betState(market, bet, now, FEE_BPS, canSettle(world, market)) }] : [];
@@ -27,7 +27,7 @@ export function MyBets({ world, account, busy, now, act, openAccount }: ViewProp
         <p>Your sealed picks will wait here until betting closes. Only this browser will know which way you went.</p>
         {account
           ? <a className="button primary" href={`#${Object.keys(CURRENCIES)[0]}`}>Pick a market</a>
-          : <button className="primary" disabled={busy} onClick={openAccount}>Create a test account</button>}
+          : <button className="primary" disabled={busy} onClick={connect}>Connect wallet</button>}
       </section>
     );
   }

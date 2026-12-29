@@ -17,6 +17,7 @@ import { sfx } from "./sfx";
 import { type ShownBet, useBets } from "./use-bets";
 import { useMoments } from "./use-moments";
 import { type Opening, useOpening } from "./use-opening";
+import type { Wallet } from "./wallet";
 
 const STAKES = [5, 10, 25, 50];
 const SIDES: Side[] = ["Weaker", "Stronger"]; // above, below
@@ -142,35 +143,44 @@ function MatchHead({ market: m, spot, now, title: Title }: { market: Market; spo
 }
 
 /** Once a side is picked, this slides up from the bottom of a phone. */
-function BetForm({ market: m, account, balance, busy, act, openAccount, side, setSide, setSealing }: Props & {
+function BetForm({ market: m, account, balance, busy, act, connect, side, setSide, setSealing }: Props & {
   side: Side | null; setSide: (s: Side | null) => void;
   setSealing: React.Dispatch<React.SetStateAction<Sealing | null>>;
 }) {
   const [stake, setStake] = useState("10");
   const amount = BigInt(Math.round((Number(stake) || 0) * 100)) * (UNIT / 100n);
-  const problem = side ? stakeProblem(amount, MIN_STAKE, balance) : "Pick a side";
+  const problem = side ? stakeProblem(amount, MIN_STAKE, balance ?? null) : "Pick a side";
 
   const bet = async () => {
     if (!account || !side) return;
     const pick = side;
     const update = (more: Partial<Sealing>) => setSealing((s) => s && { ...s, ...more });
     setSealing({ market: m, side: pick, stake: amount });
-    const error = await act("Sealing your pick and placing the bet", null, async () => {
+    const wallet: Wallet = {
+      ...account,
+      signTransaction: async (xdr) => {
+        update({ approved: false }); // it asks again if a first try didn't land
+        const signed = await account.signTransaction(xdr);
+        update({ approved: true });
+        return signed;
+      },
+    };
+    await act("Sealing your pick and placing the bet", null, async () => {
       try {
-        const { hash } = await placeBet(MARKETS, account, m, pick, amount, {
+        const { hash } = await placeBet(MARKETS, wallet, m, pick, amount, {
           onSealed: (commitment) => {
             rememberPick(commitment, pick); // before it is sent, so that it can't be lost
             update({ commitment });
           },
         });
         update({ hash });
+        setSide(null);
         return { hash };
       } catch (e) {
         update({ error: { text: explain(e), unsure: mayHaveLanded(e) } });
         throw e;
       }
     });
-    if (!error) setSide(null);
   };
 
   return (
@@ -187,15 +197,15 @@ function BetForm({ market: m, account, balance, busy, act, openAccount, side, se
           />
         </label>
       </div>
-      {account ? (
+      {account && (balance || balance === undefined) ? (
         <button className="primary" disabled={busy || problem !== null} onClick={bet}>
           {problem ?? `Seal my pick and bet ${dollars(amount)}`}
         </button>
       ) : (
-        <button className="primary" disabled={busy} onClick={openAccount}>{busy ? "Creating your account…" : "Create a test account to bet"}</button>
+        <button className="primary" disabled={busy} onClick={connect}>{account ? "Get 1,000 test dollars to bet" : "Connect a wallet to bet"}</button>
       )}
       <p className="hint">
-        {!account && "No sign-up, no wallet: the account is a test one, with 1,000 test dollars. "}
+        {!account && "You need the Varial wallet (formerly Freighter), set to testnet. We give you 1,000 test dollars. "}
         Win, and you get your stake back plus a share of the losing stakes. How big a share, nobody knows until the seals open.{" "}
         {isQuick(m)
           ? `Betting closes two minutes before the price, and payouts follow about ${SETTLE_DELAY / 60 + 1} minutes after it.`

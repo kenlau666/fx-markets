@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CHANGED_NOTHING, NEVER_RAN, TxError, isTemporary, sendAgain, sendAndWait, withRetries } from "./index.mjs";
+import { Account, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
+import { CHANGED_NOTHING, NEVER_RAN, TESTNET, TxError, isTemporary, sendAgain, sendAndWait, signedBy, withRetries } from "./index.mjs";
 
 const wait = async () => {};
 const busy = { code: -32004, message: "preflight queue full; retry later" };
@@ -104,4 +105,38 @@ test("a transaction is made again only when the last one certainly didn't count"
   const always = async () => { calls++; throw ended("refused"); };
   await assert.rejects(sendAgain(always, { after: NEVER_RAN, tries: 3, pause: wait }));
   assert.equal(calls, 3);
+});
+
+test("a key signs where it is, and a wallet is asked for its signature", async () => {
+  const key = Keypair.random();
+  const build = () => new TransactionBuilder(new Account(key.publicKey(), "1"), { fee: "100", networkPassphrase: TESTNET.passphrase })
+    .addOperation(Operation.bumpSequence({ bumpTo: "5" })).setTimeout(60).build();
+  const own = build();
+  assert.equal(await signedBy(TESTNET, own, key), own);
+
+  const tx = build();
+  let asked = "";
+  const signed = await signedBy(TESTNET, tx, {
+    publicKey: () => key.publicKey(),
+    signTransaction: async (xdr) => {
+      asked = xdr;
+      const theirs = TransactionBuilder.fromXDR(xdr, TESTNET.passphrase);
+      theirs.sign(key);
+      return theirs.toXDR();
+    },
+  });
+  assert.equal(asked, tx.toXDR()); // unsigned: the wallet's is the only signature
+  assert.deepEqual(signed.hash(), tx.hash());
+  for (const t of [own, signed]) {
+    assert.equal(t.signatures.length, 1);
+    assert.ok(key.verify(t.hash(), t.signatures[0].signature));
+  }
+});
+
+test("a wallet that says no stops the transaction, with its own error", async () => {
+  const key = Keypair.random();
+  const tx = new TransactionBuilder(new Account(key.publicKey(), "1"), { fee: "100", networkPassphrase: TESTNET.passphrase })
+    .addOperation(Operation.bumpSequence({ bumpTo: "5" })).setTimeout(60).build();
+  const no = new Error("declined");
+  await assert.rejects(signedBy(TESTNET, tx, { publicKey: () => key.publicKey(), signTransaction: async () => { throw no; } }), (e) => e === no);
 });

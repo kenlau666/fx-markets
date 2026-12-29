@@ -15,7 +15,7 @@ const PAST_SHOWN = 4;
 
 /** `route` is a currency code or "market-<id>". Anything else shows the quick market, or the next to settle. */
 export function MarketView({ route, ...props }: ViewProps & { route: string }) {
-  const { world, account, busy, now, history, openAccount } = props;
+  const { world, account, busy, now, history, connect } = props;
   const linked = world.markets.get(Number(/^market-(\d+)$/.exec(route)?.[1] ?? -1));
   const quick = quickMarket(world, now);
   const open = openMarkets(world, now);
@@ -34,7 +34,7 @@ export function MarketView({ route, ...props }: ViewProps & { route: string }) {
 
   return (
     <>
-      {!account && <Hero busy={busy} onStart={openAccount} />}
+      {!account && <Hero busy={busy} onStart={connect} />}
 
       <div className="choose">
         {quick ? <QuickStrip market={quick} shown={market} now={now} /> : <NoQuickStrip world={world} now={now} />}
