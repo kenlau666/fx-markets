@@ -113,6 +113,17 @@ Winners share the losing stakes by size alone, so waiting costs nothing and tell
 
 This helps, but doesn't solve it. We replayed our rules on mainnet prices from 21 to 28 December 2026, always taking the side the rate was on as betting closed. That was right about 8 times in 10, on longer markets (82 of 100) and quick ones (549 of 669) alike. Skipping the close calls made it about 9 in 10 (`node scripts/replay.mjs`). Quick markets come round every ten minutes, so there it adds up fastest.
 
+**The next version, not live: early bets win more.** We've written and tested a contract that shares the losing stakes by stake × (time left until closing)². On the same week of prices, $10 against our house money alone would have gone like this. The house stakes $10 or $25 a side today, and would stake $50.
+
+| $10 bet placed | A win adds today, quick / longer | A win would add | Following the rate makes today, quick / longer | It would make |
+|---|---|---|---|---|
+| As the market opens | $4.90 / $7.00 | $8.17 | -$1.78 / +$1.22 | +$0.02 / +$1.99 |
+| Halfway | $4.90 / $7.00 | $2.33 | +$0.67 / +$3.60 | -$1.17 / -$0.13 |
+| At closing | $4.90 / $7.00 | $0.00 | +$2.23 / +$3.94 | -$1.79 / -$1.80 |
+| At a random moment | $4.90 / $7.00 | $2.93 | +$0.23 / +$3.00 | -$1.36 / -$0.25 |
+
+So following the rate late would stop paying. But someone who arrives partway, with a view of their own, would win less than they do today. That is why we haven't switched: first, most people need to be able to join a round near its start.
+
 ## Live on testnet
 
 | What | ID |
