@@ -1,0 +1,67 @@
+{
+  "network": "testnet",
+  "currency": "BTC",
+  "startedAt": "2026-12-29T13:53:41.050Z",
+  "contracts": {
+    "token": "CCBLBWSNDCFXTMCRARFGXQTT3IZNEG4FIRNZJT2BPGHZ34IV6D2G2ECI",
+    "mirror": "CDABWSR7M4T5L5OWKOIPW6VDPCJ3FH64GFS2VYSQIUE5UY5UFHJ3D3LB",
+    "markets": "CCILRYITARICGL6O2T3RINBMFHOTWNB55TS5POEGOPXAOYWCJUCAMWPA",
+    "marketsWasmHash": "7bed58c7661d4b8e751f8146675192fd079a0c2722742c4bde8b36860672c4ab",
+    "mirrorWasmHash": "b21fd48ba6b41c5d90dcd10eb9eaa33ca32850afc20652c5c050e9fe20d6e466"
+  },
+  "txs": {
+    "token": "b328f0feb45efe4dcc5a6b43f209f04f7e4837b173666f98bf4ff7047c68949d",
+    "deploy_mirror": "fb250ad3ea28544d96a5f94c535b3a1644f83399680663db376198473048189e",
+    "deploy_markets": "21c71522f5dadc4c26db85439002536f4152c399a59a477e80412b5f540cbfd6",
+    "create_market": "76661526f96e971d75f8808c296654f91fc478376324c4c553ba362c05cb8190",
+    "bet_Ana": "33a7ae406b50f12d8e54b65617142929deecbb8fcf19d22098f7519edd263c2a",
+    "bet_Ben": "1092e639a464af8e3f06f512c80151dc4536b9c34c9fb1ba6f9d001e0726d595",
+    "bet_Caro": "3fd3197f4701fa52c3dd24fbb6412d2b18740767d495ecacb4a913cfa9a1052d",
+    "open_Ana": "c7245e05c898550ceabf948375d9092b0110693ad2f6dd48f3ea075c5466e9f4",
+    "open_Ben": "e14841adae9a88851b1f1c1b70792d221230d2f50419563d21a6ba3286e74c12",
+    "open_Caro": "0a81c48c88d5cdeec0b3c80d17414dc691e165a1d6515ccd2f02fbfad87087a6",
+    "set_line": "13a01eda4ece4e18353ef1407076d8cb5e7728c68fcc5813fe87662cb97f3c93",
+    "settle": "5b189da0e914016a9892a2d8c1077fae6f394be841468f7e53bf8ec2beb26c52",
+    "claim_Ben": "6268286ca047581133356aa9c2ca327ed99f47638e70030c039630812c33461d"
+  },
+  "finishedAt": "2026-12-29T14:20:45.454Z",
+  "market": {
+    "id": 0,
+    "closeAt": "2026-12-29T13:56:08Z",
+    "lineAt": "2026-12-29T14:00:00Z",
+    "line": "4826405573887533234",
+    "settleAt": "2026-12-29T14:10:00Z",
+    "outcome": "Weaker",
+    "settlePrice": "4823366585584196238"
+  },
+  "bets": [
+    {
+      "player": "Ana",
+      "account": "GCSWFKOE2L5S6RX6WZKLGNJOHTJWL3ZMSOECW7ZZI4NMXMYEOPC5PZEB",
+      "pick": "Stronger",
+      "stake": "10.00",
+      "paid": "0.00"
+    },
+    {
+      "player": "Ben",
+      "account": "GDHE5DFBVVYS5A7ARZLEIB3PDSQQIGSPU77ONNU2ACQEIFEEECDVLVNU",
+      "pick": "Weaker",
+      "stake": "40.00",
+      "paid": "79.20"
+    },
+    {
+      "player": "Caro",
+      "account": "GCA4K4KKHAWS4SJRF4DVYMRYUWYLEOHYRDKARHBIZI76C7BSAUBIOXMO",
+      "pick": "Stronger",
+      "stake": "30.00",
+      "paid": "0.00"
+    }
+  ],
+  "balances": {
+    "Ana": "90.00",
+    "Ben": "139.20",
+    "Caro": "70.00",
+    "fee": "0.80",
+    "contract": "0.00"
+  }
+}

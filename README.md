@@ -1,5 +1,13 @@
 # fx-markets
 
+> **This is the `line-after-closing` branch: the next version of the markets contract, not live.** A market can take its line from the oracle's first price after betting closes, so nobody can wait to see which side of it the rate is on. [What that changes, and what it doesn't show](#betting-last).
+>
+> - **The contract:** [`contracts/markets/src/lib.rs`](contracts/markets/src/lib.rs), mainly `line_at`, `create_market`, `set_line` and `settle`. Its tests are in [`test.rs`](contracts/markets/src/test.rs), under "a line taken after betting closes". Run them with `cargo test`.
+> - **On testnet:** `npm run demo` deploys this contract for itself and plays a whole round with throwaway accounts (about 25 minutes, no keys). Our two runs on 29 December, on [USD/BRL](deployments/demo-2026-12-29T1352.json) and on [bitcoin](deployments/demo-2026-12-29T1353.json), both paid the winner in full and left the contract at 0.
+> - **On a week of real prices:** `npm ci && node scripts/replay.mjs`.
+>
+> The live app is built from [`main`](https://github.com/kenlau666/fx-markets/tree/main). The app, the keeper's scripts and the text below are the same here as there, and use the live contract. The workflows that publish the app and run the keeper are removed here.
+
 **Bet on a currency. Nobody sees your pick until betting closes.** fx-markets is a private prediction market on Stellar for emerging-market currencies. Picks are sealed with timelock encryption, open by themselves when betting closes, and settle on Reflector's FX oracle. Built for **Stellar Hacks: Full Orbit**.
 
 **Try it in your browser: [kenlau666.github.io/fx-markets](https://kenlau666.github.io/fx-markets/)**. It runs on Stellar testnet with test money. Bet with the [Varial](https://varialwallet.com) wallet (called Freighter until October 2026) on a computer, or press "Try it without a wallet", which works on a phone too.
