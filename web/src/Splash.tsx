@@ -2,7 +2,7 @@
 // may import them: that is what makes the first screen quick.
 import { useState } from "react";
 import { Envelope, SecurityTint } from "./Envelope";
-import { TopBar, pageOf } from "./TopBar";
+import { TopBar, marketIn, pageOf } from "./TopBar";
 
 /** What was asked for before the app could do it. The app picks this up when it starts. */
 export const early = { connect: false };
@@ -12,10 +12,10 @@ export const CONNECTED_KEY = "fx-markets.wallet";
 export const returning = () => localStorage.getItem(CONNECTED_KEY) !== null;
 
 export function Splash({ failed }: { failed: boolean }) {
-  const page = pageOf(location.hash.slice(1));
+  const route = location.hash.slice(1);
+  const page = pageOf(route);
   const [asked, setAsked] = useState(early.connect);
   const start = () => { early.connect = true; setAsked(true); };
-  const onMarkets = page === "markets";
   return (
     <>
       <SecurityTint />
@@ -24,27 +24,43 @@ export function Splash({ failed }: { failed: boolean }) {
       </TopBar>
       <main>
         {failed && <p className="problem">The app didn't load. Check your connection, then reload the page.</p>}
-        {onMarkets && !returning() && <Hero busy={asked} onStart={start} />}
-        {!failed && (onMarkets ? <ArenaLoading /> : <p className="loading">{page === "video" ? "Loading…" : "Loading from Stellar…"}</p>)}
+        {!failed && (page === "markets" ? <MarketsLoading route={route} /> : <p className="loading">{page === "video" ? "Loading…" : "Loading from Stellar…"}</p>)}
       </main>
     </>
   );
 }
 
-export function Hero({ busy, onStart }: { busy: boolean; onStart: () => void }) {
+/** What this is and how it goes, for a first visit. The wallet comes last, when there is something to bet. */
+export function Hero() {
   return (
     <section className="hero">
       <h1><span><b className="Weaker">Above</b> or <b className="Stronger">below?</b></span> Your pick stays sealed.</h1>
-      <div>
-        <p>Bet on where a currency goes next. Nobody can see your side, or copy it, until betting closes.</p>
-        <button className="primary" disabled={busy} onClick={onStart}>Connect wallet</button>
-        <span className="hint">Varial (formerly Freighter), on testnet. We give you 1,000 test dollars.</span>
-      </div>
+      <ol>
+        <li>Pick where a currency goes next.</li>
+        <li>Seal it with your wallet. Nobody can see your side, or copy it.</li>
+        <li>Betting closes, every pick opens, winners are paid.</li>
+      </ol>
     </section>
   );
 }
 
-export function ArenaLoading() {
+/** The board or the market this address leads to, while either is on its way. */
+export function MarketsLoading({ route }: { route: string }) {
+  if (marketIn(route) !== null) return <ArenaLoading />;
+  return (
+    <>
+      {!returning() && <Hero />}
+      <section className="quick featured loading-arena" aria-busy="true">
+        <div className="side Weaker"><b>Above</b></div>
+        <div className="side Stronger"><b>Below</b></div>
+        <div className="featured-wait"><Envelope state="sealed" /><p>Loading markets from Stellar…</p></div>
+      </section>
+      <ul className="cards" aria-hidden="true">{Array.from({ length: 8 }, (_, i) => <li key={i} className="card blank" />)}</ul>
+    </>
+  );
+}
+
+function ArenaLoading() {
   return (
     <section className="ticket loading-arena" aria-busy="true">
       <div className="ring">

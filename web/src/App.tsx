@@ -1,9 +1,10 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { balanceOf, collectTestDollars, fund } from "./account";
 import { type Activity, loadActivity } from "./activity";
 import { MAINNET_ORACLE, MARKETS, MIRROR, contractUrl, txUrl } from "./config";
 import { Ticker } from "./ActivityFeed";
 import { Announcer, useLine } from "./Announcer";
+import { Board } from "./Board";
 import { SecurityTint } from "./Envelope";
 import { explain } from "./errors";
 import { dollars } from "./format";
@@ -12,8 +13,8 @@ import { MarketView } from "./MarketView";
 import { type History, loadHistory } from "./rates";
 import { sawWin, unseenWin } from "./picks";
 import { shorten } from "./Pool";
-import { ArenaLoading, Hero, early, returning } from "./Splash";
-import { TopBar, pageOf } from "./TopBar";
+import { MarketsLoading, early } from "./Splash";
+import { TopBar, marketIn, pageOf } from "./TopBar";
 import { Video } from "./Video";
 import { type Wallet, WalletError, connectWallet, disconnectWallet, knownWallet, watchWallet } from "./wallet";
 import { WalletDialog } from "./WalletDialog";
@@ -53,6 +54,8 @@ export interface ViewProps {
   connect: () => void;
   refresh: () => Promise<void>;
 }
+
+const screenOf = (route: string) => (pageOf(route) !== "markets" ? pageOf(route) : marketIn(route) === null ? "board" : "market");
 
 /** The current Unix time, ticking every second. */
 function useNow() {
@@ -97,15 +100,24 @@ export function App() {
     }
   }, [me]);
 
+  // A new screen starts at its top, except the board, which is where you left it for a market.
+  const boardAt = useRef(0);
+  const scrollGoal = useRef<number | null>(null);
   useEffect(() => {
     const onHash = (e: HashChangeEvent) => {
+      const [from, to] = [new URL(e.oldURL).hash.slice(1), location.hash.slice(1)].map(screenOf);
+      if (from === "board" && to === "market") boardAt.current = scrollY;
+      if (from !== to) scrollGoal.current = from === "market" && to === "board" ? boardAt.current : 0;
       setRoute(location.hash.slice(1));
       setNotice(null);
-      if (pageOf(new URL(e.oldURL).hash.slice(1)) !== pageOf(location.hash.slice(1))) scrollTo(0, 0);
     };
     addEventListener("hashchange", onHash);
     return () => removeEventListener("hashchange", onHash);
   }, []);
+  useLayoutEffect(() => {
+    if (scrollGoal.current !== null) scrollTo(0, scrollGoal.current);
+    scrollGoal.current = null;
+  }, [route]);
 
   useEffect(() => {
     knownWallet().then((w) => w && setAccount(w), () => {});
@@ -186,6 +198,7 @@ export function App() {
     return () => clearTimeout(timer);
   }, [line, winKey]);
   const page = pageOf(route);
+  const marketId = marketIn(route);
 
   return (
     <>
@@ -193,7 +206,8 @@ export function App() {
       <TopBar page={page}>
         {account ? (
           <button className="quiet wallet" aria-label="Your wallet" onClick={() => setWalletDialog("account")}>
-            {balance !== undefined && <strong>{dollars(balance ?? 0n)}</strong>} {shorten(account.publicKey())}
+            {balance !== undefined && <strong>{dollars(balance ?? 0n)}</strong>}{" "}
+            <span className={balance === undefined ? undefined : "wide"}>{shorten(account.publicKey())}</span>
           </button>
         ) : (
           <button className="quiet" disabled={busy !== null} onClick={connect}>Connect wallet</button>
@@ -220,13 +234,10 @@ export function App() {
           {page === "video" && <Video />}
           {page === "mine" && !world && !loadError && <p className="loading">Loading your bets from Stellar…</p>}
           {page === "mine" && world && <MyBets world={world} {...shared} />}
-          {page === "markets" && !world && !loadError && (
-            <>
-              {!returning() && <Hero busy={busy !== null} onStart={connect} />}
-              <ArenaLoading />
-            </>
-          )}
-          {page === "markets" && world && <MarketView world={world} route={route} {...shared} />}
+          {page === "markets" && !world && !loadError && <MarketsLoading route={route} />}
+          {page === "markets" && world && (marketId === null
+            ? <Board world={world} route={route} {...shared} />
+            : <MarketView world={world} id={marketId} {...shared} />)}
         </Suspense>
       </main>
 

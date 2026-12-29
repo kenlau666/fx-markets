@@ -6,9 +6,15 @@ import "./music";
 
 export type Page = "markets" | "mine" | "record" | "video";
 
-/** `#mine`, `#video`, `#record-<account>`, or a market (see MarketView). */
+/** `#mine`, `#video`, `#record-<account>`, or markets: one, all, or all on a currency. */
 export const pageOf = (route: string): Page =>
   route === "mine" || route === "video" ? route : route.startsWith("record-") ? "record" : "markets";
+
+/** The number in `#market-<number>`, or null for the board. */
+export const marketIn = (route: string): number | null => {
+  const id = /^market-(\d+)$/.exec(route)?.[1];
+  return id === undefined ? null : Number(id);
+};
 
 /** The header, which is the same before and after the app has loaded. */
 export function TopBar({ page, children }: { page: Page; children?: ReactNode }) {

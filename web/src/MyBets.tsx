@@ -2,13 +2,16 @@ import { type Bet, type Market, SETTLE_DELAY, TESTNET, VOID_AFTER, invoke, openB
 import type { ReactNode } from "react";
 import type { ViewProps } from "./App";
 import { type BetState, betState } from "./bet-state";
-import { CURRENCIES, FEE_BPS, MARKETS } from "./config";
+import { FEE_BPS, MARKETS } from "./config";
 import { Envelope } from "./Envelope";
 import { countdown, dayTime, dollars, rate } from "./format";
 import { canSettle, wordFor } from "./market";
 import { LateNotice } from "./LateNotice";
-import { Arrow } from "./Ticket";
 import { rememberedPick } from "./picks";
+import { betProgress } from "./progress";
+import { ShareWin } from "./Share";
+import { Arrow } from "./Ticket";
+import { Track } from "./Track";
 
 export function MyBets({ world, account, busy, now, act, connect }: ViewProps) {
   const rows = world.mine.flatMap((bet) => {
@@ -26,7 +29,7 @@ export function MyBets({ world, account, busy, now, act, connect }: ViewProps) {
         <h1>No bets yet</h1>
         <p>Your sealed picks will wait here until betting closes. Only this browser will know which way you went.</p>
         {account
-          ? <a className="button primary" href={`#${Object.keys(CURRENCIES)[0]}`}>Pick a market</a>
+          ? <a className="button primary" href="#">Pick a market</a>
           : <button className="primary" disabled={busy} onClick={connect}>Connect wallet</button>}
       </section>
     );
@@ -45,15 +48,23 @@ export function MyBets({ world, account, busy, now, act, connect }: ViewProps) {
         Every pick opens for all to see once betting closes. <a href={`#record-${account.publicKey()}`}>See your track record as others see it</a>, and share it if you like.
       </p>
       <LateNotice world={world} now={now} />
-      <ul className="slips">
-        {rows.map((r) => <Slip key={`${r.market.id}.${r.bet.id}`} {...r} {...{ account, busy, now, act }} />)}
-      </ul>
+      {[{ title: "In play", some: rows.filter((r) => !isOver(r.state)) }, { title: "Finished", some: rows.filter((r) => isOver(r.state)) }]
+        .map(({ title, some }) => some.length > 0 && (
+          <section key={title} className="slip-group">
+            <h2>{title} <small>{some.length}</small></h2>
+            <ul className="slips">
+              {some.map((r) => <Slip key={`${r.market.id}.${r.bet.id}`} {...r} {...{ account, busy, now, act }} />)}
+            </ul>
+          </section>
+        ))}
       <p className="hint">
         Seals open, markets settle and winners are paid without you. If that is running late, you can do it yourself here, as soon as the price is on testnet.
       </p>
     </>
   );
 }
+
+const isOver = (s: BetState) => s.step === "lost" || s.step === "paid";
 
 function Slip({ bet, market: m, state, account, busy, now, act }: { bet: Bet; market: Market; state: BetState } & Pick<ViewProps, "busy" | "now" | "act"> & {
   account: NonNullable<ViewProps["account"]>;
@@ -63,7 +74,7 @@ function Slip({ bet, market: m, state, account, busy, now, act }: { bet: Bet; ma
     <button className="primary" disabled={busy} onClick={onClick}>{label}</button>
   );
   const settle = () => act("Settling on the oracle price", "Settled.", () => invoke(TESTNET, MARKETS, account, "settle", u64(m.id)));
-  const open = () => act("Opening your pick", "Your pick is open.", () => openBet(MARKETS, account, bet));
+  const open = () => act("Recording your pick on Stellar", "Your pick is recorded.", () => openBet(MARKETS, account, bet));
   const claim = (amount: bigint) =>
     act("Collecting your money", `Collected ${dollars(amount)}.`, () =>
       invoke(TESTNET, MARKETS, account, "claim", u64(m.id), u32(bet.id)));
@@ -75,7 +86,7 @@ function Slip({ bet, market: m, state, account, busy, now, act }: { bet: Bet; ma
       status = <><strong>Sealed</strong><p>{now < m.closeAt ? `Opens in ${countdown(m.closeAt - now)}` : "Opening in a moment"}</p></>;
       break;
     case "openable":
-      status = <><strong>Ready to open</strong><p>Betting has closed.</p>{button("Open my pick", open)}</>;
+      status = <><strong>Open</strong><p>Anyone can read it now. It still has to be recorded on Stellar.</p>{button("Record my pick", open)}</>;
       break;
     case "waiting":
       status = <><strong>Open</strong><p>Settles in {countdown(m.settleAt + SETTLE_DELAY - now)}</p></>;
@@ -109,6 +120,7 @@ function Slip({ bet, market: m, state, account, busy, now, act }: { bet: Bet; ma
         <>
           <strong>{state.refund ? "Stake back" : `Won ${dollars(state.amount - bet.stake)}`}</strong>
           <p>{ended} {dollars(state.amount)} paid.</p>
+          <ShareWin className="quiet" market={m} bet={bet} />
         </>
       );
   }
@@ -117,13 +129,14 @@ function Slip({ bet, market: m, state, account, busy, now, act }: { bet: Bet; ma
     <li className={`slip ${won ? "won" : state.step}`}>
       <Envelope state={bet.pick ? "open" : "sealed"} side={bet.pick} seed={bet.sealed} />
       <div>
-        <h2>
+        <h3>
           <a href={`#market-${m.id}`}>USD/{m.currency} {pick ? <><Arrow side={pick} /> {wordFor(pick)}</> : "above or below"} {rate(toRate(m.strike))}</a>
-        </h2>
+        </h3>
         <p>{dollars(bet.stake)} on {dayTime(m.settleAt)}</p>
         {state.step === "sealed" && <p className="hint">{pick ? "Only this browser knows your pick." : "This browser doesn't know this pick. It still opens when betting closes."}</p>}
       </div>
       <div className="slip-status">{status}</div>
+      <Track market={m} progress={betProgress(m, state, now)} now={now} />
     </li>
   );
 }

@@ -6,6 +6,7 @@ import { Envelope } from "./Envelope";
 import { dollars, rate } from "./format";
 import { wordFor } from "./market";
 import { sfx } from "./sfx";
+import { ShareWin } from "./Share";
 
 const COINS = 26;
 const COUNT_MS = 1100;
@@ -32,6 +33,7 @@ export function WinDialog({ bet, market: m, onClose }: { bet: Bet; market: Marke
         With your {dollars(bet.stake)} stake back, that's {dollars(amount)}, already in your wallet.
       </p>
       <div className="moment-actions">
+        <ShareWin market={m} bet={bet} />
         <button className="primary" autoFocus onClick={() => dialog.current?.close()}>Done</button>
       </div>
     </dialog>

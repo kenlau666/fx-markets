@@ -6,8 +6,11 @@ import { Envelope } from "./Envelope";
 import { countdown, dayTime, dollars, rate } from "./format";
 import { wordFor } from "./market";
 import { sfx } from "./sfx";
+import { betState } from "./bet-state";
+import { type Progress, betProgress, sealingProgress } from "./progress";
 import { type Sealing, pickStage, sealingState } from "./sealing";
 import { Outcome } from "./Ticket";
+import { Track } from "./Track";
 
 /**
  * The moment a pick is sealed: it goes in the envelope, the wax lands, and the bet goes to
@@ -24,6 +27,10 @@ export function SealDialog({ sealing, market: m, mine, now, onClose }: {
   const [ciphertext, setCiphertext] = useState("");
   const pending = state === "sending";
   const stage = placed ? pickStage(m, now) : "sealed";
+
+  // Until the bet itself has loaded, all that is known of it is that it is on the chain.
+  const progress: Progress = state !== "placed" ? sealingProgress(sealing, state)
+    : onChain ? betProgress(m, betState(m, onChain, now, FEE_BPS, "unknown"), now) : { done: stage === "readable" ? 3 : 2 };
 
   useEffect(() => { dialog.current?.showModal(); sfx.seal(); }, []);
   useEffect(() => {
@@ -62,6 +69,7 @@ export function SealDialog({ sealing, market: m, mine, now, onClose }: {
                 : `Your pick is locked on this device. Now approve the bet in Varial. It gets ${dollars(stake)} and the sealed pick, never your side.`}
         </p>
       </div>
+      <Track market={m} progress={progress} now={now} />
       {placed && stage !== "readable" && ciphertext && (
         <figure>
           <figcaption>Your pick, as everyone else sees it</figcaption>
