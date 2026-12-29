@@ -49,9 +49,9 @@ For the contracts you need Rust and the stellar CLI 30+: `cargo test` and `stell
 
 You can still show how you have done. **Every account has a public track record**, with a link to share: markets won, profit, and each result, read from the chain. Your next pick stays sealed on it like everywhere else. It is evidence, not proof of skill: one person can share the best of many accounts, and betting late makes winning easier. Quick markets are scored apart, because a bot could win dozens of them a day that way. The page says all this.
 
-![A track record: one longer market still sealed, and two quick markets, one won and one lost, scored apart](docs/record.jpg)
+![A track record: one longer market still sealed, and three quick markets, one won, one lost and one not settled yet, scored apart](docs/record.jpg)
 
-*One of our own test accounts, on a test copy of the contracts. Its longer bet is still sealed.*
+*One of our own test accounts, on the live app. Its longer bet is still sealed.*
 
 It also suits a group that wants to know what each member really thinks. Everyone commits before anyone sees anyone else's answer.
 
