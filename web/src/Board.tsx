@@ -1,5 +1,6 @@
 import { type Market, SETTLE_DELAY, type Side, isQuick, toRate } from "@fx-markets/client";
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { ViewProps } from "./App";
 import { carrySide } from "./carry";
 import { CURRENCIES } from "./config";
@@ -17,6 +18,10 @@ import { Arrow } from "./Ticket";
 const SIDES: Side[] = ["Weaker", "Stronger"]; // above, below
 const ROUNDS_SHOWN = 5;
 const GAIN_MS = 2_500;
+const FIRST_SHOWN = 6; // on a phone, where styles.css hides the rest until asked
+
+/** Kept while the page is open, so that coming back from a market finds the board as it was. */
+let allAsked = false;
 
 /** Opens a market with this side already picked. Nothing is bet until the player says so there. */
 function pick(m: Market, side: Side) {
@@ -32,6 +37,13 @@ export function Board({ world, account, history, now, route }: ViewProps & { rou
   const quick = quickMarket(world, now);
   const open = [...openMarkets(world, now).sort((a, b) => a.closeAt - b.closeAt), ...strangersMarkets(world, now)].filter((m) => here(m) && m !== quick);
   const rounds = closedMarkets(world, now).filter((m) => isQuick(m) && world.markets.has(m.id)).slice(0, ROUNDS_SHOWN);
+  const [all, setAll] = useState(allAsked);
+  const list = useRef<HTMLUListElement>(null);
+  const showAll = () => {
+    allAsked = true;
+    flushSync(() => setAll(true));
+    list.current?.children[FIRST_SHOWN]?.querySelector("a")?.focus({ preventScroll: true }); // the button is gone
+  };
   const newcomer = !account && !returning();
   const Title = newcomer ? "h2" : "h1";
   return (
@@ -66,14 +78,15 @@ export function Board({ world, account, history, now, route }: ViewProps & { rou
       </div>
       <LateNotice world={world} now={now} />
       {open.length > 0
-        ? <ul className="cards">{open.map((m) => <Card key={m.id} market={m} {...{ world, now }} points={history && (history[m.currency] ?? [])} />)}</ul>
+        ? <ul ref={list} className={`cards ${all ? "" : "few"}`}>{open.map((m) => <Card key={m.id} market={m} {...{ world, now }} points={history && (history[m.currency] ?? [])} />)}</ul>
         : <p className="empty">No {currency ? `${CURRENCIES[currency]} ` : ""}markets right now. New ones open every few hours while currencies trade.</p>}
+      {!all && open.length > FIRST_SHOWN && <button className="show-all" onClick={showAll}>Show all {open.length} markets</button>}
       <p className="hint board-note">Soonest to close first. Where it says House, we bet the same amount on both sides, so there is always something to win.</p>
     </>
   );
 }
 
-/** The round to start with: a judge, or anyone else, can see it through in one sitting. */
+/** The round to start with. Anyone can see it through in one sitting. */
 function Featured({ market: m, spot, now }: { market: Market; spot?: Spot; now: number }) {
   const strike = rate(toRate(m.strike));
   const paid = m.settleAt + SETTLE_DELAY + 60;
