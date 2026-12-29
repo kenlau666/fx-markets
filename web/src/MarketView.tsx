@@ -1,58 +1,32 @@
 import { type Market, SETTLE_DELAY, isQuick, toRate } from "@fx-markets/client";
-import { useRef } from "react";
 import { ActivityFeed } from "./ActivityFeed";
 import type { ViewProps } from "./App";
-import { CURRENCIES, FEE_BPS } from "./config";
-import { ago, clock, countdown, day, dayTime, rate, shortTime } from "./format";
-import { type World, closedMarkets, openMarkets, quickMarket, strangersMarkets, whyNoQuickMarket } from "./market";
-import { Coin } from "./numbers";
+import { FEE_BPS } from "./config";
+import { clock, countdown, day, rate, shortTime } from "./format";
+import { closedMarkets, openMarkets, quickMarket, strangersMarkets } from "./market";
 import { PriceChart } from "./PriceChart";
 import type { Point } from "./rates";
-import { Hero } from "./Splash";
 import { Arrow, Ticket } from "./Ticket";
 
 const PAST_SHOWN = 4;
 
-/** `route` is a currency code or "market-<id>". Anything else shows the quick market, or the next to settle. */
-export function MarketView({ route, ...props }: ViewProps & { route: string }) {
-  const { world, account, busy, now, history, connect } = props;
-  const linked = world.markets.get(Number(/^market-(\d+)$/.exec(route)?.[1] ?? -1));
+/** One market, by its number. */
+export function MarketView({ id, ...props }: ViewProps & { id: number }) {
+  const { world, now, history } = props;
+  const market = world.markets.get(id);
   const quick = quickMarket(world, now);
-  const open = openMarkets(world, now);
-  // Whatever this address first showed stays on screen, so a market you are watching doesn't
-  // give way to the next one just as its seals open.
-  const kept = useRef<{ route: string; id: number } | null>(null);
-  const stay = kept.current?.route === route ? world.markets.get(kept.current.id) : undefined;
-  const first = route in CURRENCIES ? undefined : (quick ?? open[0]);
-  const currency = (linked ?? stay ?? first)?.currency ?? (route in CURRENCIES ? route : Object.keys(CURRENCIES)[0]);
-  const here = (m: Market) => m.currency === currency;
-  const closed = closedMarkets(world, now).filter(here);
-  const market = linked ?? stay ?? first ?? open.find(here) ?? closed.find((m) => !isQuick(m)) ?? closed[0];
-  if (market) kept.current = { route, id: market.id };
-  const past = closed.filter((m) => market && isQuick(m) === isQuick(market));
-  const others = [...(quick ? [quick] : []), ...open, ...strangersMarkets(world, now)].filter(here);
-
+  const here = (m: Market) => m.currency === market?.currency;
+  const past = closedMarkets(world, now).filter((m) => market && here(m) && isQuick(m) === isQuick(market));
+  const others = [...(quick ? [quick] : []), ...openMarkets(world, now), ...strangersMarkets(world, now)].filter(here);
   return (
     <>
-      {!account && <Hero busy={busy} onStart={connect} />}
-
       <div className="choose">
-        {quick ? <QuickStrip market={quick} shown={market} now={now} /> : <NoQuickStrip world={world} now={now} />}
-
-        <nav className="currencies" aria-label="Currencies">
-          {Object.keys(CURRENCIES).map((c) => (
-            <a key={c} href={`#${c}`} aria-current={c === currency ? "true" : undefined}>
-              <Coin currency={c} />
-              <span>{c}</span>
-              <strong>{world.spots[c] ? rate(world.spots[c].rate) : "–"}</strong>
-            </a>
-          ))}
-        </nav>
+        <a className="button quiet" href="#">All markets</a>
+        {quick && quick.id !== id && <QuickStrip market={quick} now={now} />}
       </div>
-
       {market
-        ? <MarketPage key={currency} {...props} {...{ market, past }} open={others} points={history && (history[currency] ?? [])} />
-        : <p className="empty">No {CURRENCIES[currency]} markets right now. New ones open every few hours while currencies trade.</p>}
+        ? <MarketPage key={market.currency} {...props} {...{ market, past }} open={others} points={history && (history[market.currency] ?? [])} />
+        : <p className="empty">There is no market {id} here. It may be on a currency this app doesn't show.</p>}
     </>
   );
 }
@@ -100,33 +74,16 @@ function MarketPage({ market: m, open, past, points, ...props }: Omit<ViewProps,
   );
 }
 
-/** The way in for someone with a quarter of an hour. Only offered while the keeper is on time. */
-function QuickStrip({ market: m, shown, now }: { market: Market; shown?: Market; now: number }) {
+/** The way to the round in play now, from any other market. */
+function QuickStrip({ market: m, now }: { market: Market; now: number }) {
   const paid = m.settleAt + SETTLE_DELAY + 60;
-  const here = m.id === shown?.id;
   return (
-    <a className="quick" href={`#market-${m.id}`} aria-current={here ? "true" : undefined}>
-      <strong>Quick round</strong>
+    <a className="quick strip" href={`#market-${m.id}`}>
+      <strong className="flash">Quick round</strong>
       <span>
-        {!here && <>USD/{m.currency} above or below {rate(toRate(m.strike))}. </>}
-        Bet within {countdown(m.closeAt - now)}, see who won in about {Math.ceil((paid - now) / 60)} minutes.
+        USD/{m.currency} above or below {rate(toRate(m.strike))}. Bet within {countdown(m.closeAt - now)}, see who won in about {Math.ceil((paid - now) / 60)} minutes.
       </span>
-      {!here && <span className="button primary">Play</span>}
+      <span className="button primary">Play</span>
     </a>
-  );
-}
-
-/** Says no more than the app can tell from the chain and the clock. */
-function NoQuickStrip({ world, now }: { world: World; now: number }) {
-  const reason = whyNoQuickMarket(world, now);
-  return (
-    <p className="quick none">
-      <strong>No quick market right now</strong>
-      <span>
-          {reason.why === "shut" ? `Currency markets are shut, so rates stand still. Quick markets should be back soon after ${dayTime(reason.until)}.`
-            : reason.why === "late" ? `Our keeper, which opens them, is running late. Prices last reached testnet ${ago(now - world.copiedAt)}. They come back once it has caught up.`
-              : "A new one opens every ten minutes, except when no currency is moving, or while our keeper hands over to its next run. A handover takes up to about half an hour."}
-      </span>
-    </p>
   );
 }

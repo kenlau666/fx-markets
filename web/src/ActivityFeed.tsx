@@ -40,7 +40,12 @@ export function Ticker({ activity, markets, me, now }: Props) {
   if (entries.length < 4) return <div className="ticker" />;
   const lap = (
     <ul>
-      {entries.map((e) => <li key={e.id}>{sentence(e, markets.get(e.marketId), me)} <small>{ago(now - e.at)}</small></li>)}
+      {entries.map((e) => (
+        <li key={e.id}>
+          {/* The House's bets on many markets share a line, so that one leads to them all. */}
+          <a href={e.count > 1 ? "#" : `#market-${e.marketId}`} tabIndex={-1}>{sentence(e, markets.get(e.marketId), me)} <small>{ago(now - e.at)}</small></a>
+        </li>
+      ))}
     </ul>
   );
   return (
