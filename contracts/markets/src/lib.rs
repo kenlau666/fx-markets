@@ -6,6 +6,8 @@
 //! set time. The line is either a strike set when the market opens, or the oracle's price
 //! at a set time after betting closes (`line_at`). With the second, nobody can wait to see
 //! which side of the line the rate is on, because there is no line yet while they can bet.
+//! Nor can they see part of it: an oracle's price for a time may be an average of the period
+//! up to it, as Reflector's is, so that whole period has to come after betting closes.
 //! A bet's stake is public. Its pick is not: the contract stores only
 //! a hash of it, plus the pick and salt under timelock encryption (`sealed`), which
 //! nobody can read before betting closes, not even us.
@@ -17,8 +19,8 @@
 //!    From `line_at`, anyone can also call `set_line`, which stores the oracle's price for
 //!    exactly that time. It has a call of its own because an oracle only keeps a day of
 //!    prices. If nobody has made it, `settle` does the same.
-//! 4. `settle`, from `settle_at + SETTLE_DELAY`: anyone; averages the oracle's prices
-//!    over a short window ending at `settle_at`.
+//! 4. `settle`, from `settle_at`: anyone; averages the oracle's prices over a short window
+//!    ending at `settle_at`. It needs all of them, or `min_records` after `SETTLE_DELAY`.
 //! 5. `claim`: anyone; the money only goes to the bettor. Winners get their stake back
 //!    plus a share of the losing stakes, less a fee on that share only. So a winner
 //!    never gets back less than they put in.
@@ -87,11 +89,11 @@ pub struct MarketParams {
     /// The line, in oracle units (USD per unit, oracle decimals), or 0 if the oracle's
     /// price at `line_at` is the line.
     pub strike: i128,
-    /// The oracle period whose price is the line. After `close_at`, so that nobody can bet
-    /// once it is public, and before every averaged period.
+    /// The oracle period whose price is the line. At least one period after `close_at`, so
+    /// that nobody can bet once any of it is known, and before every averaged period.
     pub line_at: Option<u64>,
-    /// No bets from this time; picks can be opened from it. Must be at or before the
-    /// first averaged period, `settle_at - (twap_records - 1) * resolution`.
+    /// No bets from this time; picks can be opened from it. Must be at least one period
+    /// before the first averaged one, `settle_at - (twap_records - 1) * resolution`.
     pub close_at: u64,
     /// Must be a multiple of the oracle resolution.
     pub settle_at: u64,
@@ -152,6 +154,7 @@ enum DataKey {
     MinStake,
     FeeBps,
     FeeTo,
+    FirstMarket,
     NextMarket,
     Market(u64),
     Bet(u64, u32),
@@ -250,8 +253,8 @@ pub struct Paid {
 
 // ---------- constants ----------
 
-/// `settle` waits this long after `settle_at`, so the oracle has time to post the
-/// last period. Without it, anyone could settle early on partial data.
+/// While some averaged periods are missing, `settle` waits this long after `settle_at` for
+/// the oracle to post them. Without it, anyone could settle early on partial data.
 pub const SETTLE_DELAY: u64 = 600;
 /// If the oracle still lacks enough periods this long after `settle_at`, the market
 /// is void. Well inside Reflector's 24 h history.
@@ -274,6 +277,8 @@ pub struct Markets;
 
 #[contractimpl]
 impl Markets {
+    /// Markets are numbered from `first_market`. A contract that replaces another can start
+    /// above it, so that a number or a link never means two markets.
     pub fn __constructor(
         env: Env,
         token: Address,
@@ -281,6 +286,7 @@ impl Markets {
         min_stake: i128,
         fee_bps: u32,
         fee_to: Address,
+        first_market: u64,
     ) {
         if fee_bps > MAX_FEE_BPS || min_stake <= 0 {
             panic_with_error!(&env, Error::InvalidConfig);
@@ -291,7 +297,8 @@ impl Markets {
         s.set(&DataKey::MinStake, &min_stake);
         s.set(&DataKey::FeeBps, &fee_bps);
         s.set(&DataKey::FeeTo, &fee_to);
-        s.set(&DataKey::NextMarket, &0u64);
+        s.set(&DataKey::FirstMarket, &first_market);
+        s.set(&DataKey::NextMarket, &first_market);
     }
 
     /// Anyone can create a market; the terms are checked here.
@@ -306,24 +313,23 @@ impl Markets {
             && p.twap_records <= MAX_TWAP_RECORDS
             && p.min_records >= 1
             && p.min_records <= p.twap_records; // so twap_records >= 1 too
-                                                // Betting must close before the first averaged period, so nobody can bet
-                                                // after part of the settlement price is already public.
-        let first_period = (p.twap_records as u64)
-            .checked_sub(1)
-            .and_then(|n| n.checked_mul(resolution))
-            .and_then(|back| p.settle_at.checked_sub(back));
-        if !valid || first_period.is_none_or(|first| p.close_at > first) {
+        if !valid {
             panic_with_error!(&env, Error::InvalidParams);
         }
-        // Either a strike or a time for the line, never both. That time must be after
-        // betting closes, not at it: the oracle may publish a period the moment it starts.
+
+        // An oracle's price for a time can be an average of the period that ends then, as
+        // Reflector's is. So the first price that counts must be for a whole period or more
+        // after closing. Any less, and part of it is already known while people can bet.
+        let earliest = p.close_at.saturating_add(resolution);
+        let first = p
+            .settle_at
+            .saturating_sub((p.twap_records as u64 - 1) * resolution);
+        // Either a strike or a time for the line, never both.
         let line_ok = match p.line_at {
-            None => p.strike > 0,
+            None => p.strike > 0 && first >= earliest,
             Some(at) => {
-                p.strike == 0
-                    && at > p.close_at
-                    && at.is_multiple_of(resolution)
-                    && first_period.is_some_and(|first| at < first)
+                p.strike == 0 && at >= earliest && at.is_multiple_of(resolution) && first > at
+                // both are periods, so it is at least one later
             }
         };
         if !line_ok {
@@ -485,7 +491,7 @@ impl Markets {
         }
         let now = env.ledger().timestamp();
         let p = &m.params;
-        if now < p.settle_at + SETTLE_DELAY {
+        if now < p.settle_at {
             panic_with_error!(&env, Error::NotReady);
         }
 
@@ -500,13 +506,16 @@ impl Markets {
                 found += 1;
             }
         }
+        // With every price in, there is nothing to wait for.
+        let enough = found == p.twap_records
+            || (found >= p.min_records && now >= p.settle_at + SETTLE_DELAY);
         let line = if m.line != 0 {
             Some(m.line)
         } else {
             find_line(&env, &m)
         };
 
-        if let (Some(line), true) = (line, found >= p.min_records) {
+        if let (Some(line), true) = (line, enough) {
             let avg = sum / found as i128;
             if m.line == 0 {
                 m.line = line;
@@ -615,8 +624,14 @@ impl Markets {
         }
     }
 
+    pub fn first_market(env: Env) -> u64 {
+        env.storage().instance().get(&DataKey::FirstMarket).unwrap()
+    }
+
+    /// How many markets there are. The latest is number `first_market + market_count - 1`.
     pub fn market_count(env: Env) -> u64 {
-        env.storage().instance().get(&DataKey::NextMarket).unwrap()
+        let next: u64 = env.storage().instance().get(&DataKey::NextMarket).unwrap();
+        next - Self::first_market(env)
     }
 
     pub fn token(env: Env) -> Address {
