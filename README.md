@@ -74,6 +74,7 @@ Hiding bets is not a new idea, and neither is using a timelock for it.
 | [Benchdot](https://solanacompass.com/news/arciums-benchdot-markets-goes-live-on-solana-with-767m-in-alpha-stake-volume) (Solana, on who gets hired) | Positions, by computing on encrypted data across several nodes | When the market closes |
 | [ShadowMarket](https://chain.link/hack-26/projects/shadowmarket) (hackathon) | Orders, until an auction service has matched them | Traders claim with a proof |
 | [Mirage](https://chain.link/hack-26/projects/mirage-protocol), [mask-prediction](https://chain.link/hack-26/projects/mask-prediction), [another ShadowMarket](https://chain.link/hack-26/projects/shadowmarket-2) (hackathon) | Picks, as a hash | **Each bettor must come back** to reveal |
+| [PHANTOM Protocol](https://www.hackquest.io/projects/PHANTOM-Protocol) (Arbitrum's testnet, with price rounds like ours) | Which way you bet, by computing on encrypted data. Stakes are public | **Each winner must come back** to reveal their side and claim. In [its contract](https://github.com/Mr-Ben-dev/PHANTOM-Protocol/blob/main/contracts/PhantomRounds.sol), a bot or the owner sets the starting price when the round opens, and locks and settles it |
 | [Predictify](https://github.com/Predictify-org/predictify-contracts), [PrediFi](https://github.com/Web3Novalabs/predifi) (Stellar) | Their pages don't mention hiding anything | |
 
 What fx-markets puts together: nobody has to come back, no operator opens the picks (any account can, and the contract checks each one against its hash), and the result is a published price instead of a vote or an AI's answer. We found no other market on Stellar that hides picks, though a search can't prove there isn't one.
@@ -83,7 +84,7 @@ What fx-markets puts together: nobody has to come back, no operator opens the pi
 1. **Create a market** (anyone): for example, "will USD/BRL be above or below 5.65 at 12:00 UTC?".
 2. **Bet**: your device seals your pick and sends your stake, a hash of the pick, and the sealed pick. All stakes go into one pool.
 3. **Betting closes, and the seals open.** Half a minute later anyone can decrypt every pick from what is on the chain and `open` it. The contract checks each against its hash.
-4. **Settle** (anyone, from 10 minutes after the settlement time): the contract averages the oracle's prices over a window that starts after betting closes.
+4. **Settle** (anyone, from 10 minutes after the settlement time): the contract averages the oracle's prices for a set of times after betting closes. Each of those is itself [an average of about five minutes](https://github.com/reflector-network/reflector-node/blob/master/docs/how-it-works.md). On a quick market betting closes two minutes before the price, so part of it is already in the past: see [Betting last](#betting-last).
 5. **Pay out** (anyone can trigger it; the money only goes to the bettor): winners get their stake back plus a share of the losing stakes in proportion to their own. The 2% fee comes out of that share only, so **a winner never gets back less than they put in**.
 
 If the price ends exactly on the line, nobody picked the winning side, or a price is still missing six hours later, everyone gets their full stake back. There is no admin: nobody can change a market, move the pool, or pause payouts.
@@ -113,7 +114,9 @@ Winners share the losing stakes by size alone, so waiting costs nothing and tell
 
 This helps, but doesn't solve it. We replayed our rules on mainnet prices from 21 to 28 December 2026, always taking the side the rate was on as betting closed. That was right about 8 times in 10, on longer markets (82 of 100) and quick ones (549 of 669) alike. Skipping the close calls made it about 9 in 10 (`node scripts/replay.mjs`). Quick markets come round every ten minutes, so there it adds up fastest.
 
-**The next version, not live: the line is set after betting closes.** Today everyone can see the line while they bet, and so which side of it the rate is on. In a version on the [`line-after-closing` branch](https://github.com/kenlau666/fx-markets/tree/line-after-closing), the line is Reflector's first price *after* betting closes. While anyone can bet there is no line to compare the rate with, and someone who arrives halfway loses nothing by it. The contract checks that the line comes after closing and before every price used for the result. If the price ends on the line, or one is missing after six hours, everyone gets their stake back.
+**With a live exchange price it is easier still.** Reflector's price for a time averages the five minutes before it, and a quick market closes two minutes before. So someone watching an exchange knows most of the result when they bet. We compared eight days of Reflector's bitcoin, ether and lumens prices with Coinbase's: on quick rounds under these rules, a bet made that way at closing would have been right about 19 times in 20 (3,168 of 3,342). This matters most on rounds on coins, whose prices anyone can follow live. **Treat quick rounds as a way to see the app work, not as a fair bet against someone watching the market.**
+
+**A first fix, not live: the line is set after betting closes.** Today everyone can see the line while they bet, and so which side of it the rate is on. In a version on the [`line-after-closing` branch](https://github.com/kenlau666/fx-markets/tree/line-after-closing), the line is Reflector's first price *after* betting closes. While anyone can bet there is no line to compare the rate with, and someone who arrives halfway loses nothing by it. The contract checks that the line comes after closing and before every price used for the result. If the price ends on the line, or one is missing after six hours, everyone gets their stake back.
 
 On the same week of prices, betting as betting closes on the way the rate had been moving:
 
@@ -122,11 +125,13 @@ On the same week of prices, betting as betting closes on the way the rate had be
 | Quick markets | right in 549 of 669 (82%) | right in 50% to 52% of about 650, whether following the last 5 minutes, 10 minutes, hour or 6 hours. A coin would land within 4 points of 50 |
 | Longer markets | right in 82 of 100 (82%) | right in 47% to 57% of about 90. That is too few to say much |
 
+That table knows only Reflector's own prices. Against a live exchange price this isn't enough: a line that averages the five minutes before it, taken just after closing, still leaves that bettor right up to 62% of the time on coins. So betting also has to close at least five minutes before the line. We are testing that now.
+
 What this does and doesn't show:
 
 - **It isn't a new idea.** [PancakeSwap Prediction](https://docs.pancake.xyz/play/prediction/prediction-faq) also locks a price when betting ends and compares a later one with it. What we add is that the picks are sealed until then.
 - **A quick round becomes close to a coin toss.** That is fair to everyone in it, but winning one says nothing about skill. It would also take ten minutes longer than now.
-- **Simply following the rate stops working.** That doesn't prove that nothing else would work.
+- **Simply following Reflector's rate stops working.** Following a live price still does, until betting closes five minutes earlier.
 
 To check it, `git switch line-after-closing && cargo test`: 44 contract tests, nine of them on the line. `npm run demo` there plays a whole round on testnet with contracts of its own (about 25 minutes, no keys). In our run on 29 December, three of our own test accounts bet with [their picks sealed](https://stellar.expert/explorer/testnet/tx/35f4dd20d71b01b033085873a31430cb72bb451ba61db2c6752a63452be9f562), and [the line was set](https://stellar.expert/explorer/testnet/tx/942d1a4d712cc07a1001d65993ed251ded93b2a0037fbce69920a5e611bf9083) at 5.6777, the price 12 seconds after betting closed. Ten minutes later USD/BRL was at 5.6788, the market [settled](https://stellar.expert/explorer/testnet/tx/f600c40748be0e249a9b47f34863c183919933284d748e2711f6f9b0b4398a69), [the winner was paid](https://stellar.expert/explorer/testnet/tx/5b9b6af7b04803d23b090a9c38c0962ff4f0c78661b4457f2c503070f1ac7d62), and the contract ended at 0. The app, the keeper and the live contract still work the old way.
 
