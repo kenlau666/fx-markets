@@ -7,13 +7,14 @@ import { Envelope } from "./Envelope";
 import { countdown, dayTime, dollars, rate } from "./format";
 import { canSettle, wordFor } from "./market";
 import { LateNotice } from "./LateNotice";
+import { onPhone } from "./phone";
 import { rememberedPick } from "./picks";
 import { betProgress } from "./progress";
 import { ShareWin } from "./Share";
 import { Arrow } from "./Ticket";
 import { Track } from "./Track";
 
-export function MyBets({ world, account, busy, now, act, connect }: ViewProps) {
+export function MyBets({ world, account, busy, now, act, connect, tryIt }: ViewProps) {
   const rows = world.mine.flatMap((bet) => {
     const market = world.markets.get(bet.marketId);
     return market ? [{ bet, market, state: betState(market, bet, now, FEE_BPS, canSettle(world, market)) }] : [];
@@ -30,7 +31,13 @@ export function MyBets({ world, account, busy, now, act, connect }: ViewProps) {
         <p>Your sealed picks will wait here until betting closes. Only this browser will know which way you went.</p>
         {account
           ? <a className="button primary" href="#">Pick a market</a>
-          : <button className="primary" disabled={busy} onClick={connect}>Connect wallet</button>}
+          : onPhone() ? <button className="primary" disabled={busy} onClick={tryIt}>Get a test account</button>
+          : (
+            <div className="moment-actions">
+              <button className="primary" disabled={busy} onClick={connect}>Connect wallet</button>
+              <button disabled={busy} onClick={tryIt}>Try it without a wallet</button>
+            </div>
+          )}
       </section>
     );
   }
@@ -136,7 +143,7 @@ function Slip({ bet, market: m, state, account, busy, now, act }: { bet: Bet; ma
         {state.step === "sealed" && <p className="hint">{pick ? "Only this browser knows your pick." : "This browser doesn't know this pick. It still opens when betting closes."}</p>}
       </div>
       <div className="slip-status">{status}</div>
-      <Track market={m} progress={betProgress(m, state, now)} now={now} />
+      <Track market={m} progress={betProgress(m, state, now)} now={now} asks={account!.asks} />
     </li>
   );
 }

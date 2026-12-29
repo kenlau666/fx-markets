@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { type Market, TxError, UNIT } from "@fx-markets/client";
 import { type Sealing, mayHaveLanded, pickStage, sealingState, stakeProblem } from "./sealing.ts";
 
-const sealing: Sealing = { market: {} as Market, side: "Weaker", stake: 10n * UNIT };
+const sealing: Sealing = { market: {} as Market, side: "Weaker", stake: 10n * UNIT, asks: true };
 
 test("a bet the network went quiet about is unsure, until the chain shows it", () => {
   const sent = { ...sealing, commitment: "ab12" };

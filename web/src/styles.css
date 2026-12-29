@@ -106,8 +106,6 @@ button:disabled { cursor: default; }
 .hero h1 > span { display: block; }
 .hero h1 b { font-weight: inherit; }
 .hero ol { display: grid; gap: 6px; padding-left: 1.5em; list-style: decimal; line-height: 1.35; }
-.phone-notice { display: grid; gap: 4px; margin: 14px 0 16px; padding: 12px 14px; border-left: 6px solid var(--wax); background: var(--ink); line-height: 1.4; }
-.phone-notice span { color: var(--soft); }
 .hero li::marker { color: var(--wax-light); font-weight: 850; }
 
 /* ---- the quick round ---- */
@@ -440,7 +438,8 @@ code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.8rem
 .moment p { color: var(--soft); }
 .moment figure { width: 100%; padding: 12px; background: var(--ink); text-align: left; animation: rise 0.4s ease-out; }
 .moment figcaption { font-size: 0.875rem; font-weight: 700; }
-.moment-actions { display: flex; align-items: center; justify-content: center; gap: 20px; min-height: 50px; }
+.moment-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 14px 20px; min-height: 50px; }
+.moment-actions button { white-space: nowrap; }
 .moment .primary { padding-inline: 2em; }
 .moment > .close { position: absolute; top: 8px; right: 8px; padding: 0 10px; border: 0; box-shadow: none; background: none; font-size: 1.4rem; }
 .wallet-steps { padding-left: 1.4em; list-style: decimal; text-align: left; }

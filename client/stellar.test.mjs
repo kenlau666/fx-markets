@@ -154,9 +154,10 @@ test("a person gets minutes to approve in a wallet, and a key signs at once", as
       return { error: "stop here" };
     },
   });
-  for (const signer of [key, wallet]) {
+  for (const signer of [key, wallet, { ...wallet, asks: false }]) {
     await assert.rejects(submit(net, signer, Operation.bumpSequence({ bumpTo: "5" }), "bet"), /bet: stop here/);
   }
   assert.ok(seconds[0] <= 60, `a key had ${seconds[0]} s`);
   assert.ok(seconds[1] >= 120 && seconds[1] <= WALLET_TX_SECONDS, `a wallet had ${seconds[1]} s`);
+  assert.ok(seconds[2] <= 60, `a wallet that signs by itself had ${seconds[2]} s`);
 });

@@ -7,7 +7,9 @@ export interface Sealing {
   stake: bigint;
   /** The bet's hash, once the pick is sealed. It finds the bet on the chain, whatever happens. */
   commitment?: string;
-  /** The player has approved it in the wallet. */
+  /** The player approves it in a wallet. A test account signs by itself. */
+  asks: boolean;
+  /** It is signed. */
   approved?: boolean;
   hash?: string;
   /** Why sending it failed, in words, and whether it may have landed all the same. */

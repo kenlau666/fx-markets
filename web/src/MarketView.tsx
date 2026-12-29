@@ -4,7 +4,6 @@ import type { ViewProps } from "./App";
 import { FEE_BPS } from "./config";
 import { clock, countdown, day, rate, shortTime } from "./format";
 import { closedMarkets, openMarkets, quickMarket, strangersMarkets } from "./market";
-import { PhoneNotice } from "./PhoneNotice";
 import { PriceChart } from "./PriceChart";
 import type { Point } from "./rates";
 import { Arrow, Ticket } from "./Ticket";
@@ -38,7 +37,6 @@ function MarketPage({ market: m, open, past, points, ...props }: Omit<ViewProps,
   const { world, account, now, activity } = props;
   return (
     <>
-      {!account && <PhoneNotice />}
       <Ticket key={m.id} {...props} market={m} />
       <div className="desk">
         <div className="market">

@@ -10,6 +10,7 @@ import { ago, dayTime, dollars, gap, rate } from "./format";
 import { LateNotice } from "./LateNotice";
 import { type Spot, canSettle, wordFor } from "./market";
 import { Coin, Countdown, Rolling } from "./numbers";
+import { onPhone } from "./phone";
 import { rememberPick, rememberedPick } from "./picks";
 import { Pool, PoolNotes, Split, sidesOf, useArrivals } from "./Pool";
 import { SealDialog } from "./SealDialog";
@@ -88,7 +89,7 @@ export function Ticket(props: Props) {
               </li>
             );
           })}
-          {open && <li className="mine-track"><Track market={m} progress={{ done: 2 }} now={now} /></li>}
+          {open && account && <li className="mine-track"><Track market={m} progress={{ done: 2 }} now={now} asks={account.asks} /></li>}
         </ul>
       )}
       <PoolNotes {...{ market: m, opening, me, now, chosen }} />
@@ -179,7 +180,7 @@ function MatchHead({ market: m, spot, now }: { market: Market; spot?: Spot; now:
 }
 
 /** Once a side is picked, this slides up from the bottom of a phone. */
-function BetForm({ market: m, account, balance, busy, act, connect, side, setSide, setSealing, sides }: Props & {
+function BetForm({ market: m, account, balance, busy, act, connect, tryIt, side, setSide, setSealing, sides }: Props & {
   side: Side | null; setSide: (s: Side | null) => void;
   /** Shows the two sides here as well, within reach of a thumb. */
   sides: ((s: Side) => void) | null;
@@ -188,13 +189,14 @@ function BetForm({ market: m, account, balance, busy, act, connect, side, setSid
   const [stake, setStake] = useState("10");
   const amount = BigInt(Math.round((Number(stake) || 0) * 100)) * (UNIT / 100n);
   const hours = Math.round((m.settleAt - m.closeAt) / 3600);
+  const phone = onPhone();
   const problem = side ? stakeProblem(amount, MIN_STAKE, balance ?? null) : "Pick a side";
 
   const bet = async () => {
     if (!account || !side) return;
     const pick = side;
     const update = (more: Partial<Sealing>) => setSealing((s) => s && { ...s, ...more });
-    setSealing({ market: m, side: pick, stake: amount });
+    setSealing({ market: m, side: pick, stake: amount, asks: account.asks });
     const wallet: Wallet = {
       ...account,
       signTransaction: async (xdr) => {
@@ -246,14 +248,17 @@ function BetForm({ market: m, account, balance, busy, act, connect, side, setSid
         </label>
       </div>
       {!account || balance || balance === undefined ? (
-        <button className="primary" disabled={busy || problem !== null} onClick={account ? bet : connect}>
-          {problem ?? (account ? `Seal my pick and bet ${dollars(amount)}` : `Connect Varial to bet ${dollars(amount)}`)}
+        <button className="primary" disabled={busy || problem !== null} onClick={account ? bet : phone ? tryIt : connect}>
+          {problem ?? (account ? `Seal my pick and bet ${dollars(amount)}` : `${phone ? "Get a test account" : "Connect Varial"} to bet ${dollars(amount)}`)}
         </button>
       ) : (
         <button className="primary" disabled={busy} onClick={connect}>Get 1,000 test dollars to bet</button>
       )}
+      {!account && !phone && <button className="quiet" disabled={busy} onClick={tryIt}>Try it without a wallet</button>}
       <p className="hint">
-        {!account && "You need the Varial wallet (formerly Freighter), set to testnet. We give you 1,000 test dollars. "}
+        {!account && (phone
+          ? "The test account is kept in this browser, with 1,000 test dollars in it. On a computer, you can bet with the Varial wallet instead. "
+          : "Varial (formerly Freighter) has to be set to testnet. Either way, we give you 1,000 test dollars. ")}
         Win, and you get your stake back plus a share of the losing stakes. How big a share, nobody knows until the seals open.{" "}
         {isQuick(m)
           ? `Betting closes two minutes before the price, and payouts follow about ${SETTLE_DELAY / 60 + 1} minutes after it.`

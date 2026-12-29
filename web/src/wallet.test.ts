@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import { TESTNET } from "@fx-markets/client";
+import { Account, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { close, fakeVarial, load } from "./testing/page.ts";
 
-const { connectWallet, disconnectWallet, knownWallet } = await load<typeof import("./wallet")>("wallet.ts");
+const { connectWallet, disconnectWallet, knownWallet, testAccount } = await load<typeof import("./wallet")>("wallet.ts");
 after(close);
 beforeEach(() => localStorage.clear());
 
@@ -37,7 +38,7 @@ test("a wallet connects, signs for its own account on testnet, and is known on t
   assert.equal(signed[0].accountToSign, ME);
   assert.equal(signed[0].networkPassphrase, TESTNET.passphrase);
   assert.equal((await knownWallet())?.publicKey(), ME);
-  await disconnectWallet();
+  await disconnectWallet(wallet);
   assert.equal(await knownWallet(), null);
 });
 
@@ -65,4 +66,26 @@ test("a refusal is told apart from a failure, and another account's signature is
   state.says = null;
   state.signer = OTHER;
   await assert.rejects(wallet.signTransaction("unsigned"), /different account/);
+});
+
+test("a test account signs without a wallet, and is the same one after leaving and coming back", async () => {
+  const asked = fakeVarial(() => ({ isConnected: true, publicKey: ME }));
+  const mine = testAccount();
+  assert.equal(mine.asks, false);
+  const tx = new TransactionBuilder(new Account(mine.publicKey(), "1"), { fee: "100", networkPassphrase: TESTNET.passphrase })
+    .addOperation(Operation.bumpSequence({ bumpTo: "5" })).setTimeout(30).build();
+  const signed = TransactionBuilder.fromXDR(await mine.signTransaction(tx.toXDR()), TESTNET.passphrase);
+  assert.ok(Keypair.fromPublicKey(mine.publicKey()).verify(tx.hash(), signed.signatures[0].signature.value));
+  assert.equal((await knownWallet())?.publicKey(), mine.publicKey());
+  await disconnectWallet(mine);
+  assert.equal(await knownWallet(), null);
+  assert.equal(testAccount().publicKey(), mine.publicKey());
+  assert.deepEqual(asked, []);
+});
+
+test("a wallet connected after a test account is the one that comes back", async () => {
+  testAccount();
+  varial();
+  await connectWallet();
+  assert.equal((await knownWallet())?.publicKey(), ME);
 });

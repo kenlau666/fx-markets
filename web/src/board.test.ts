@@ -23,7 +23,7 @@ const world: World = {
 };
 const props: ViewProps & { world: World } = {
   world, account: null, balance: undefined, busy: false, now, history: {}, activity: [],
-  act: async () => {}, connect: () => {}, refresh: async () => {},
+  act: async () => {}, connect: () => {}, tryIt: () => {}, refresh: async () => {},
 };
 const board = () => show(createElement(Board, { ...props, route: "" }));
 
@@ -48,15 +48,29 @@ for (const [name, m] of [["a card", longer], ["the quick round", quick]] as cons
   }
 }
 
-test("a phone is told that betting needs a computer before it is offered a side", async () => {
+test("a test account can bet instead of a wallet: second on a computer, first on a phone", async () => {
+  const asked: string[] = [];
+  const ticket = () => show(createElement(Ticket, { ...props, market: longer, connect: () => asked.push("wallet"), tryIt: () => asked.push("test") }));
+  let page = await ticket();
+  await page.press(page.button(/^ ?Above/));
+  await page.press(page.button(/^Connect Varial to bet/));
+  await page.press(page.button(/^Try it without a wallet/));
+  assert.deepEqual(asked, ["wallet", "test"]);
+  await page.leave();
+
   device.phone = true;
-  const page = await board();
-  const text = page.text();
-  assert.ok(text.indexOf("Betting needs a computer") >= 0);
-  assert.ok(text.indexOf("Betting needs a computer") < text.indexOf("Quick round"));
+  page = await ticket();
+  await page.press(page.button(/^ ?Above/));
+  assert.doesNotMatch(page.text(), /Connect Varial/);
+  await page.press(page.button(/^Get a test account to bet/));
+  assert.deepEqual(asked, ["wallet", "test", "test"]);
   await page.leave();
   device.phone = false;
-  const desktop = await board();
-  assert.doesNotMatch(desktop.text(), /needs a computer/);
-  await desktop.leave();
+});
+
+test("leaving an account with a bet still listed doesn't take the market down", async () => {
+  const bet = { marketId: 7, id: 0, user: "G", stake: 10n * UNIT, commitment: "", sealed: new Uint8Array(), paid: false };
+  const page = await show(createElement(Ticket, { ...props, world: { ...world, mine: [bet] }, market: longer }));
+  assert.match(page.text(), /You sealed a pick for \$10/);
+  await page.leave();
 });

@@ -18,8 +18,9 @@ const env = typeof process === "undefined" ? {} : process.env;
 /** @typedef {{ rpcUrl: string, passphrase: string }} Network */
 
 /**
- * Whoever signs: a key we hold, or a wallet that asks its owner first and returns the signed XDR.
- * @typedef {Keypair | { publicKey: () => string, signTransaction: (xdr: string) => Promise<string> }} Signer
+ * Whoever signs: a key we hold, or a wallet that returns the signed XDR. A wallet asks its owner
+ * first, which takes time, unless `asks` is false.
+ * @typedef {Keypair | { publicKey: () => string, signTransaction: (xdr: string) => Promise<string>, asks?: boolean }} Signer
  */
 
 export const MAINNET = {
@@ -283,7 +284,7 @@ const SPARE_SLOT_FEE = 5_000n;
 const INSTRUCTION_LEEWAY = 2_000_000;
 
 /** @param {Signer} signer @returns {signer is Exclude<Signer, Keypair>} */
-const asksFirst = (signer) => "signTransaction" in signer;
+const isWallet = (signer) => "signTransaction" in signer;
 
 /**
  * The transaction with this signer's signature on it.
@@ -292,7 +293,7 @@ const asksFirst = (signer) => "signTransaction" in signer;
  * @param {Signer} signer
  */
 export async function signedBy(net, tx, signer) {
-  if (asksFirst(signer)) {
+  if (isWallet(signer)) {
     const xdr = await signer.signTransaction(tx.toXDR());
     return /** @type {import("@stellar/stellar-sdk").Transaction} */ (TransactionBuilder.fromXDR(xdr, net.passphrase));
   }
@@ -328,7 +329,7 @@ async function submitOnce(net, signer, op, label, spare) {
   const source = await server.getAccount(signer.publicKey());
   const tx = new TransactionBuilder(source, { fee: INCLUSION_FEE, networkPassphrase: net.passphrase })
     .addOperation(op)
-    .setTimeout(asksFirst(signer) ? WALLET_TX_SECONDS : TX_SECONDS)
+    .setTimeout(isWallet(signer) && signer.asks !== false ? WALLET_TX_SECONDS : TX_SECONDS)
     .build();
   const sim = await server.simulateTransaction(tx, spare && { cpuInstructions: INSTRUCTION_LEEWAY });
   if (rpc.Api.isSimulationError(sim)) throw new Error(`${label}: ${sim.error}`);

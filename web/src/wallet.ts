@@ -1,13 +1,18 @@
-// The player's own wallet: Varial (called Freighter until October 2026), a browser extension.
-// It asks before it signs anything, and its keys never reach this page.
+// Who signs for the player. Best is their own wallet: Varial (called Freighter until October
+// 2026), a browser extension that asks before it signs, and whose keys never reach this page.
+// To try the app without one, there is a test account whose key is kept in this browser. That
+// is fine for test money, and would not be for an account that holds real value.
 import { TESTNET } from "@fx-markets/client";
 import {
   WatchWalletChanges, disconnect as leave, getAddress, getNetworkDetails, isConnected, requestAccess, signTransaction,
 } from "@stellar/varial-sdk";
+import { Keypair, TransactionBuilder } from "@stellar/stellar-sdk";
 import { CONNECTED_KEY } from "./Splash";
 
-/** Signs for one account, by asking its owner. */
+/** Signs for one account. */
 export interface Wallet {
+  /** Its owner approves each signature, in Varial. A test account signs by itself. */
+  asks: boolean;
   publicKey: () => string;
   signTransaction: (xdr: string) => Promise<string>;
 }
@@ -21,6 +26,9 @@ export class WalletError extends Error {
 
 const DECLINED = -4; // SEP-43's code for "the user said no"
 const WATCH_MS = 3_000;
+const TEST_KEY = "fx-markets.testnet-account";
+/** What is remembered as connected. */
+const VARIAL = "yes", TEST = "test";
 
 const failure = ({ code, message }: { code: number; message: string }) =>
   code === DECLINED
@@ -29,6 +37,7 @@ const failure = ({ code, message }: { code: number; message: string }) =>
 
 function walletFor(address: string): Wallet {
   return {
+    asks: true,
     publicKey: () => address,
     signTransaction: async (xdr) => {
       await requireTestnet();
@@ -58,20 +67,47 @@ export async function connectWallet(): Promise<Wallet> {
   if (error) throw failure(error);
   if (!address) throw new WalletError("other", "Varial didn't share an account. Unlock it, then try again.");
   await requireTestnet();
-  localStorage.setItem(CONNECTED_KEY, "yes");
+  localStorage.setItem(CONNECTED_KEY, VARIAL);
   return walletFor(address);
 }
 
-/** The wallet connected on an earlier visit, if it still lets us see the account. Never opens a window. */
+/** This browser's test account. It stays the same one, so its bets are still there next time. */
+export function testAccount(): Wallet {
+  const key = savedKey() ?? Keypair.random();
+  localStorage.setItem(TEST_KEY, key.secret());
+  localStorage.setItem(CONNECTED_KEY, TEST);
+  return {
+    asks: false,
+    publicKey: () => key.publicKey(),
+    signTransaction: async (xdr) => {
+      const tx = TransactionBuilder.fromXDR(xdr, TESTNET.passphrase);
+      tx.sign(key);
+      return tx.toXDR();
+    },
+  };
+}
+
+function savedKey(): Keypair | null {
+  try {
+    return Keypair.fromSecret(localStorage.getItem(TEST_KEY)!);
+  } catch {
+    return null; // none yet, or not a key
+  }
+}
+
+/** The account in use on an earlier visit, if a wallet still lets us see it. Never opens a window. */
 export async function knownWallet(): Promise<Wallet | null> {
-  if (!localStorage.getItem(CONNECTED_KEY)) return null;
+  const known = localStorage.getItem(CONNECTED_KEY);
+  if (!known) return null;
+  if (known === TEST) return testAccount();
   const { address } = await getAddress();
   return address ? walletFor(address) : null;
 }
 
-export async function disconnectWallet() {
+/** A test account's key is kept, for the next time. */
+export async function disconnectWallet(wallet: Wallet) {
   localStorage.removeItem(CONNECTED_KEY);
-  await leave(); // older versions don't know this one, which is fine: we have forgotten them
+  if (wallet.asks) await leave(); // older versions don't know this one, which is fine: we have forgotten them
 }
 
 /** Follow the player to another account in the wallet. Returns a function that stops. */

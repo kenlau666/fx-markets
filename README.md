@@ -2,9 +2,9 @@
 
 **Bet on a currency. Nobody sees your pick until betting closes.** fx-markets is a private prediction market on Stellar for emerging-market currencies. Picks are sealed with timelock encryption, open by themselves when betting closes, and settle on Reflector's FX oracle. Built for **Stellar Hacks: Full Orbit**.
 
-**Try it in your browser: [kenlau666.github.io/fx-markets](https://kenlau666.github.io/fx-markets/)**. It runs on Stellar testnet with test money. Anyone can look around; to bet, use a computer and connect the [Varial](https://varialwallet.com) wallet (called Freighter until October 2026), set to Testnet.
+**Try it in your browser: [kenlau666.github.io/fx-markets](https://kenlau666.github.io/fx-markets/)**. It runs on Stellar testnet with test money. Bet with the [Varial](https://varialwallet.com) wallet (called Freighter until October 2026) on a computer, or press "Try it without a wallet", which works on a phone too.
 
-**Watch the idea in a minute** (with sound). The round in it is a real one on testnet, with the waiting cut; the house and both players are ours, and [this is its settlement](https://stellar.expert/explorer/testnet/tx/95c6afd81a17e3273026fb3e21f3e96072e214a16d90d69a899c4ed95e2beff1). It was filmed before betting moved to the player's own wallet, so it doesn't show the approval step.
+**Watch the idea in a minute** (with sound). The round in it is a real one on testnet, with the waiting cut; the house and both players are ours, and [this is its settlement](https://stellar.expert/explorer/testnet/tx/95c6afd81a17e3273026fb3e21f3e96072e214a16d90d69a899c4ed95e2beff1). It was filmed before the app worked with Varial, so it doesn't show a bet being approved there.
 
 [![Play the video: a crowd of eyeballs copying someone's public bet](docs/video.jpg)](https://kenlau666.github.io/fx-markets/#video)
 
@@ -20,7 +20,7 @@
 
 ## How to run
 
-You need Node 22+. The commands below need no wallet, no keys and no Rust; betting in the app needs Varial.
+You need Node 22+. The commands below need no wallet, no keys and no Rust; neither does trying the app.
 
 ```sh
 npm run app       # the web app from your copy, on http://localhost:5173
@@ -31,10 +31,11 @@ npm ci && npm test
 
 To bet in the app:
 
-1. Install the Varial browser extension, create a wallet, and switch it to **Testnet**.
-2. Open [the app](https://kenlau666.github.io/fx-markets/), and press Above or Below on any market.
-3. Choose a stake and press "Connect Varial". The first time, the app gets you test XLM for fees, and Varial asks you to approve two things: holding our test dollars, and collecting 1,000 of them.
-4. Press "Seal my pick", and approve the bet. The wallet gets the stake and the sealed pick, never your side.
+1. Open [the app](https://kenlau666.github.io/fx-markets/), and press Above or Below on any market.
+2. Choose a stake, then who signs for you:
+   - **Your own wallet, on a computer.** Install the Varial browser extension, switch it to **Testnet**, and press "Connect Varial". The first time, it asks you to approve two things: holding our test dollars, and collecting 1,000 of them.
+   - **No wallet, on any device.** Press "Try it without a wallet" ("Get a test account" on a phone). You get a testnet account with 1,000 test dollars, whose key is kept in your browser.
+3. Press "Seal my pick". With Varial, you approve the bet there: the wallet gets the stake and the sealed pick, never your side.
 
 "My bets" follows each bet from sealed to paid. You don't have to come back or sign again to be paid.
 
@@ -134,7 +135,7 @@ All IDs are also in [`deployments/testnet.json`](deployments/testnet.json).
 | Sealed picks | Real: drand's production network | Same |
 | Prices | Mainnet Reflector prices, copied by our relayer into a mirror oracle. It could write a false one; `npm run verify` checks | Reflector directly, no relayer |
 | Money | TUSD, a test token we issue | A real stablecoin such as USDC |
-| Accounts | The player's own wallet, Varial, on Testnet. The app never sees a key | Same wallet, on the public network |
+| Accounts | The player's own wallet, Varial, on Testnet: the app never sees its keys. Or, to try it, a test account whose key is kept in the browser | The wallet only |
 
 Known limits:
 - **Busy moments.** Bets that arrive together compete for the same storage slot, so each reserves the next 15 too, and is sent again if it certainly didn't run. On testnet on 28 Dec 2026, 16 bets at once all landed in each of nine rounds (median 5 to 25 seconds, slowest 65), and 40 at once in each of three (median 25 to 30, slowest 65). We haven't tried more. To measure it: `npm ci && node scripts/rush.mjs 16 3`.

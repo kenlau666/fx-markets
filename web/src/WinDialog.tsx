@@ -30,7 +30,7 @@ export function WinDialog({ bet, market: m, onClose }: { bet: Bet; market: Marke
       <h2 id="win-title">You won <span className="win-amount" aria-label={dollars(winnings)}>{dollars(shown)}</span></h2>
       <p>
         USD/{m.currency} ended at {rate(toRate(m.settlePrice), toRate(m.strike))}, {wordFor(bet.pick!)} the line, as you said.
-        With your {dollars(bet.stake)} stake back, that's {dollars(amount)}, already in your wallet.
+        With your {dollars(bet.stake)} stake back, that's {dollars(amount)}, already in your account.
       </p>
       <div className="moment-actions">
         <ShareWin market={m} bet={bet} />

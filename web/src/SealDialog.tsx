@@ -19,14 +19,14 @@ import { Track } from "./Track";
 export function SealDialog({ sealing, market: m, mine, now, onClose }: {
   sealing: Sealing; market: Market; mine: Bet[]; now: number; onClose: () => void;
 }) {
-  const { side, stake, commitment, approved, hash, error } = sealing;
+  const { side, stake, commitment, asks, approved, hash, error } = sealing;
   const state = sealingState(sealing, mine);
   const placed = state === "placed";
   const onChain = mine.find((b) => b.commitment === commitment);
   const dialog = useRef<HTMLDialogElement>(null);
   const [ciphertext, setCiphertext] = useState("");
   const pending = state === "sending";
-  const late = pending && !approved && now >= m.closeAt; // the contract would refuse it
+  const late = pending && asks && !approved && now >= m.closeAt; // the contract would refuse it
   const stage = placed ? pickStage(m, now) : "sealed";
 
   // Until the bet itself has loaded, all that is known of it is that it is on the chain.
@@ -67,11 +67,11 @@ export function SealDialog({ sealing, market: m, mine, now, onClose }: {
                 : resultOf(m, side, stake, now),
             }[stage]
               : late ? "Betting closed before you approved this. Say no in Varial: it can't go in any more, and your money stays where it is."
-              : approved ? `Approved. Sending the envelope and ${dollars(stake)} to Stellar…`
+              : approved || !asks ? `${asks ? "Approved. " : ""}Sending the envelope and ${dollars(stake)} to Stellar…`
                 : `Your pick is locked on this device. Now approve the bet in Varial. It gets ${dollars(stake)} and the sealed pick, never your side.`}
         </p>
       </div>
-      <Track market={m} progress={progress} now={now} />
+      <Track market={m} progress={progress} now={now} asks={asks} />
       {placed && stage !== "readable" && ciphertext && (
         <figure>
           <figcaption>Your pick, as everyone else sees it</figcaption>

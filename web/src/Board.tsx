@@ -9,7 +9,6 @@ import { ago, clock, countdown, day, dayTime, dollars, gap, rate, shortTime } fr
 import { LateNotice } from "./LateNotice";
 import { type Spot, type World, closedMarkets, openMarkets, quickMarket, strangersMarkets, whyNoQuickMarket, wordFor } from "./market";
 import { Coin, Countdown } from "./numbers";
-import { PhoneNotice } from "./PhoneNotice";
 import type { Point } from "./rates";
 import { sfx } from "./sfx";
 import { Spark } from "./Spark";
@@ -50,7 +49,6 @@ export function Board({ world, account, history, now, route }: ViewProps & { rou
   return (
     <>
       {newcomer && <Hero />}
-      {!account && <PhoneNotice />}
       {quick ? <Featured market={quick} spot={world.spots[quick.currency]} now={now} /> : <NoQuickStrip world={world} now={now} />}
       {rounds.length > 0 && (
         <nav className="rounds last-rounds" aria-label="Latest quick rounds">

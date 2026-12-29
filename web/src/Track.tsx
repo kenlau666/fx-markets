@@ -5,11 +5,12 @@ import { PAID_AFTER, type Progress } from "./progress";
 const ENDS = { paid: "Paid", back: "Stake back", lost: "Lost", owed: "Ready to collect" };
 
 /** The same four steps wherever a bet is shown. */
-export function Track({ market: m, progress: { done, end }, now }: { market: Market; progress: Progress; now: number }) {
+export function Track({ market: m, progress: { done, end }, now, asks }: { market: Market; progress: Progress; now: number; asks: boolean }) {
   const at = (t: number) => (t - now < 72_000 ? `${clock(t)} UTC` : day(t));
   const stopped = end === "failed" || end === "unsure";
   const steps = [
-    { name: done ? "Approved" : "Approve", note: done ? "in Varial" : "now, in Varial" },
+    asks ? { name: done ? "Approved" : "Approve", note: done ? "in Varial" : "now, in Varial" }
+      : { name: done ? "Locked" : "Locking", note: "on this device" },
     { name: "Sealed", note: done === 1 ? "sending to Stellar" : "on Stellar" },
     { name: "Picks open", note: done > 2 ? "for everyone" : at(m.closeAt + SEAL_MARGIN) },
     end && !stopped ? { name: ENDS[end], note: "" } : { name: "Winners paid", note: `about ${at(m.settleAt + PAID_AFTER)}` },

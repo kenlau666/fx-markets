@@ -16,7 +16,7 @@ import { shorten } from "./Pool";
 import { MarketsLoading, early } from "./Splash";
 import { TopBar, marketIn, pageOf } from "./TopBar";
 import { Video } from "./Video";
-import { type Wallet, WalletError, connectWallet, disconnectWallet, knownWallet, watchWallet } from "./wallet";
+import { type Wallet, WalletError, connectWallet, disconnectWallet, knownWallet, testAccount, watchWallet } from "./wallet";
 import { WalletDialog } from "./WalletDialog";
 import { WinDialog } from "./WinDialog";
 
@@ -52,6 +52,8 @@ export interface ViewProps {
   act: Act;
   /** Connect a wallet, and give it test dollars if it has none. */
   connect: () => void;
+  /** The same, with a test account kept in this browser instead of a wallet. */
+  tryIt: () => void;
   refresh: () => Promise<void>;
 }
 
@@ -84,7 +86,11 @@ export function App() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [wins, setWins] = useState(0); // wins shown since the page opened
   const me = account?.publicKey() ?? null;
-  const world = useMemo(() => loaded && withHistory(loaded, history ?? {}), [loaded, history]);
+  const world = useMemo(() => {
+    if (!loaded) return null;
+    const mine = loaded.mine.filter((b) => b.user === me); // it may have loaded for the account before this one
+    return { ...withHistory(loaded, history ?? {}), mine };
+  }, [loaded, history, me]);
 
   const refresh = useCallback(async () => {
     // The chart and the feed are extras: the app works without them.
@@ -122,7 +128,7 @@ export function App() {
   useEffect(() => {
     knownWallet().then((w) => w && setAccount(w), () => {});
   }, []);
-  useEffect(() => (me ? watchWallet(me, switchTo) : undefined), [me]);
+  useEffect(() => (account?.asks ? watchWallet(account.publicKey(), switchTo) : undefined), [account]);
 
   const eventful = loaded !== null && isBusy(loaded, now);
   useEffect(() => { refresh(); }, [refresh]);
@@ -156,16 +162,16 @@ export function App() {
     setBalance(undefined);
   };
 
-  const connect = async () => {
+  const start = async (progress: string, open: () => Wallet | Promise<Wallet>) => {
     setNotice(null);
     setWalletDialog(null);
-    setBusy("Connecting to Varial");
+    setBusy(progress);
     try {
-      const wallet = account ?? (await connectWallet());
-      if (!account) switchTo(wallet);
+      const wallet = await open();
+      if (wallet !== account) switchTo(wallet);
       await fund(wallet, setBusy);
       setBalance(await balanceOf(wallet.publicKey()));
-      setNotice({ text: "Your wallet is connected, with test dollars to bet." });
+      setNotice({ text: `Your ${wallet.asks ? "wallet is connected" : "test account is ready"}, with test dollars to bet.` });
     } catch (e) {
       if (e instanceof WalletError && (e.reason === "missing" || e.reason === "network")) setWalletDialog(e.reason);
       else setNotice({ text: explain(e), bad: true });
@@ -173,10 +179,14 @@ export function App() {
     setBusy(null);
   };
 
+  const connectVarial = () => start("Connecting to Varial", connectWallet);
+  const connect = () => (account ? start("Checking your account", () => account) : connectVarial());
+  const tryIt = () => start("Opening a test account", testAccount);
+
   const disconnect = () => {
     setWalletDialog(null);
     switchTo(null);
-    disconnectWallet().catch(() => {});
+    disconnectWallet(account!).catch(() => {});
   };
 
   // Pressed on the first screen, before any of this had loaded.
@@ -187,7 +197,7 @@ export function App() {
   }, []);
 
   const line = useLine();
-  const shared = { account, balance, busy: busy !== null, act, connect, refresh, now, history, activity };
+  const shared = { account, balance, busy: busy !== null, act, connect, tryIt, refresh, now, history, activity };
   const win = useMemo(() => world && unseenWin(world), [world, wins]);
   const winKey = win ? `${win.market.id}.${win.bet.id}` : null;
   // The announcer goes first. Once the win is up, later announcements don't take it down.
@@ -205,7 +215,7 @@ export function App() {
       <SecurityTint />
       <TopBar page={page}>
         {account ? (
-          <button className="quiet wallet" aria-label="Your wallet" onClick={() => setWalletDialog("account")}>
+          <button className="quiet wallet" aria-label="Your account" onClick={() => setWalletDialog("account")}>
             {balance !== undefined && <strong>{dollars(balance ?? 0n)}</strong>}{" "}
             <span className={balance === undefined ? undefined : "wide"}>{shorten(account.publicKey())}</span>
           </button>
@@ -243,7 +253,7 @@ export function App() {
 
       <footer>
         <p>
-          This runs on Stellar's test network with test money. Your wallet signs every transaction, and this page never sees your keys. Stakes and accounts are public; only the pick is hidden, until betting closes.
+          This runs on Stellar's test network with test money. With Varial, your wallet signs every transaction and this page never sees your keys. A test account's key is kept in this browser. Stakes and accounts are public; only the pick is hidden, until betting closes.
         </p>
         <p>
           Settlement prices are Reflector's mainnet prices, copied to testnet by our relayer. Check it yourself:{" "}
@@ -256,9 +266,9 @@ export function App() {
       <Announcer />
       {walletDialog && (
         <WalletDialog
-          key={walletDialog} show={walletDialog} {...{ account, balance, connect, disconnect }}
+          key={walletDialog} show={walletDialog} {...{ account, balance, connect, connectVarial, tryIt, disconnect }}
           busy={busy !== null} onClose={() => setWalletDialog(null)}
-          collect={() => { setWalletDialog(null); act("Approve in Varial, to collect 1,000 test dollars", "Collected 1,000 test dollars.", () => collectTestDollars(account!)); }}
+          collect={() => { setWalletDialog(null); act(account!.asks ? "Approve in Varial, to collect 1,000 test dollars" : "Collecting 1,000 test dollars", "Collected 1,000 test dollars.", () => collectTestDollars(account!)); }}
         />
       )}
       {win && celebrated === winKey && (

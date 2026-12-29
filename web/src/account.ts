@@ -9,7 +9,7 @@ const TRIES = 3;
 const server = rpcServer(TESTNET);
 
 /**
- * Give the account what it lacks, asking its owner to approve each step. Every step checks
+ * Give the account what it lacks. In a wallet, its owner approves each step. Every step checks
  * before acting, so when the public RPC has a hiccup it is safe to go through them again.
  */
 export async function fund(wallet: Wallet, onStep: (step: string) => void) {
@@ -32,11 +32,11 @@ async function fundOnce(wallet: Wallet, onStep: (step: string) => void) {
   }
   const held = await balanceOf(id);
   if (held === null) {
-    onStep("Approve 1 of 2 in Varial, to let your account hold test dollars");
+    onStep(wallet.asks ? "Approve 1 of 2 in Varial, to let your account hold test dollars" : "Letting your test account hold test dollars");
     await trustTestDollars(wallet);
   }
   if (!held) {
-    onStep(`Approve ${held === null ? "2 of 2 " : ""}in Varial, to collect 1,000 test dollars`);
+    onStep(wallet.asks ? `Approve ${held === null ? "2 of 2 " : ""}in Varial, to collect 1,000 test dollars` : "Collecting 1,000 test dollars");
     await collectTestDollars(wallet);
   }
 }

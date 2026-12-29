@@ -37,7 +37,7 @@ export function Hero() {
       <h1><span><b className="Weaker">Above</b> or <b className="Stronger">below?</b></span> Your pick stays sealed.</h1>
       <ol>
         <li>Pick where a currency goes next.</li>
-        <li>Seal it with your wallet. Nobody can see your side, or copy it.</li>
+        <li>Seal it. Nobody can see your side, or copy it.</li>
         <li>Betting closes, every pick opens, winners are paid.</li>
       </ol>
     </section>
