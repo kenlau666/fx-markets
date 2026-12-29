@@ -25,12 +25,12 @@ import {
   marketParams, mirrorAssets, openBet, pairOf, placeBet, rateDecimals, read, relayOnce, strikeRate, toRate, u32, u64,
 } from "./lib.mjs";
 import {
-  betsToPay, existing, existingQuick, houseSides, isLive, nextPassIn, ownMarkets, periodsToSettle, pickQuick, picksDue, quickTerms, settleDue,
+  betsToPay, currenciesFirst, existing, existingQuick, houseSides, isLive, nextPassIn, ownMarkets, periodsToSettle, pickQuick, picksDue, quickTerms, settleDue,
   usualTerms,
 } from "./keeper.mjs";
 import { coinsNeeded, marketTimes, quickAssets, quickTimes } from "./targets.mjs";
 
-const { markets: MARKETS, currencies: CURRENCIES, whenShut: COINS, token: TOKEN, feeBps: FEE_BPS } = JSON.parse(
+const { markets: MARKETS, mirrorOracle: MIRROR, currencies: CURRENCIES, whenShut: COINS, token: TOKEN, feeBps: FEE_BPS } = JSON.parse(
   readFileSync(new URL("../deployments/testnet.json", import.meta.url), "utf8"),
 );
 const HOUSE_STAKE = 25n * UNIT; // on each side
@@ -56,6 +56,11 @@ const created = [];
 let unfinished = false;
 let failures = 0;
 let passStarted = 0;
+
+const copyPrices = currenciesFirst(
+  (codes) => relayOnce({ mirror: MIRROR, keypair: relayer, codes, periods: periodsToSettle(markets, now()) }),
+  now,
+);
 
 let stopping = false;
 let wake = () => {};
@@ -91,7 +96,7 @@ async function pass() {
   unfinished = false;
   await refresh();
   await attempt("relay", relay);
-  const mirrorAt = Number(await read(TESTNET, TESTNET.mirror, "last_timestamp"));
+  const mirrorAt = Number(await read(TESTNET, MIRROR, "last_timestamp"));
   await settle(mirrorAt);
   await openPicks();
   await refresh();
@@ -107,18 +112,18 @@ async function pass() {
 
 /** Copy prices to the mirror: the currencies', and the coins' while they are needed. */
 async function relay() {
-  const coins = coinsNeeded(now(), markets.some((m) => isCrypto(m.currency) && m.outcome === "Pending")) ? COINS : [];
+  const coins = coinsNeeded(now(), markets) ? COINS : [];
   if (coins.length) await attempt("add coins to the mirror", () => addToMirror(coins));
-  const known = await mirrorAssets();
-  await relayOnce({ keypair: relayer, codes: [...CURRENCIES, ...coins].filter((c) => known.includes(c)), periods: periodsToSettle(markets, now()) });
+  const known = await mirrorAssets(MIRROR);
+  await copyPrices(CURRENCIES, coins.filter((c) => known.includes(c)));
 }
 
 /** The mirror takes prices only for the assets on its list. This adds what is missing, once and for good. */
 async function addToMirror(codes) {
-  const known = await mirrorAssets();
-  const missing = codes.filter((c) => !known.includes(c));
+  const known = await mirrorAssets(MIRROR);
+  const missing = codes.filter((c) => !known.includes(c)); // adding one twice would fail
   if (!missing.length) return;
-  await invoke(TESTNET, TESTNET.mirror, relayer, "add_assets", xdr.ScVal.scvVec(missing.map(assetScVal)));
+  await invoke(TESTNET, MIRROR, relayer, "add_assets", xdr.ScVal.scvVec(missing.map(assetScVal)));
   console.log(`the mirror now takes prices for ${missing.join(", ")}`);
 }
 
@@ -190,7 +195,7 @@ async function stock() {
     // One currency's new markets take a minute, and quick markets can't wait for all five.
     if (opened && until) return void (unfinished = true);
     await attempt(`new ${currency} markets`, async () => {
-      const spot = await read(TESTNET, TESTNET.mirror, "lastprice", assetScVal(currency));
+      const spot = await read(TESTNET, MIRROR, "lastprice", assetScVal(currency));
       if (!spot || now() - Number(spot.timestamp) > STALE) return;
       for (const times of marketTimes(now())) {
         const terms = usualTerms(currency, toRate(spot.price, currency), times);
@@ -211,7 +216,7 @@ async function stockQuick(own, houseBets) {
     const balance = await read(TESTNET, TOKEN.contract, "balance", address(keeper.publicKey()));
     if (balance < RESERVE) throw new Error("not enough house money");
     const history = await Promise.all(quickAssets(times.settleAt, CURRENCIES, COINS).map(async (c) => {
-      const prices = (await read(TESTNET, TESTNET.mirror, "prices", assetScVal(c), u32(HISTORY))) ?? [];
+      const prices = (await read(TESTNET, MIRROR, "prices", assetScVal(c), u32(HISTORY))) ?? [];
       return [c, prices.map((p) => ({ price: BigInt(p.price), timestamp: Number(p.timestamp) }))];
     }));
     const pick = pickQuick(Object.fromEntries(history), now());

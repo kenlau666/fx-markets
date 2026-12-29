@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { OPEN_WINDOW, SETTLE_DELAY, UNIT, VOID_AFTER, isQuick, toOraclePrice, toRate } from "@fx-markets/client";
+import { OPEN_WINDOW, SETTLE_DELAY, TESTNET, UNIT, VOID_AFTER, isQuick, toOraclePrice, toRate } from "@fx-markets/client";
 import {
-  betsToPay, existing, existingQuick, houseSides, isLive, nextPassIn, ownMarkets, periodsToSettle, pickQuick, picksDue, quickTerms, settleDue,
+  betsToPay, currenciesFirst, existing, existingQuick, houseSides, isLive, nextPassIn, ownMarkets, periodsToSettle, pickQuick, picksDue, quickTerms, settleDue,
   usualTerms,
 } from "./keeper.mjs";
 import { canWrite, missingPrices } from "./lib.mjs";
@@ -192,6 +193,39 @@ test("prices that are missing from a period are asked for by name", () => {
     { ts: S, code: "MXN" }, { ts: S - 600, code: "BRL" }, { ts: S - 600, code: "MXN" },
   ]);
   assert.deepEqual(missingPrices(new Map(), [S - 600], S - 600, ["BRL"]), []); // too late to add it
+});
+
+test("coins that can't be copied hold currencies up for two minutes at most", async () => {
+  let time = S, broken = true;
+  /** @type {string[]} */
+  const copied = [];
+  const copy = currenciesFirst(async (codes) => {
+    if (broken && codes.includes("BTC")) throw new Error("no crypto oracle");
+    copied.push(codes.join(" "));
+  }, () => time);
+  await assert.rejects(copy(["BRL"], ["BTC"]), /no crypto oracle/); // it may pass, and a price left out is lost
+  time += 119;
+  await assert.rejects(copy(["BRL"], ["BTC"]));
+  assert.deepEqual(copied, []);
+  time += 1;
+  await copy(["BRL"], ["BTC"]);
+  assert.deepEqual(copied, ["BRL"]);
+  broken = false;
+  await copy(["BRL"], ["BTC"]);
+  assert.deepEqual(copied, ["BRL", "BRL BTC"]);
+  // Together with the wait for a late oracle, it is well before markets settle.
+  assert.ok(120 + 240 + 60 < SETTLE_DELAY);
+});
+
+test("when the currencies themselves can't be copied, that is reported", async () => {
+  const copy = currenciesFirst(async () => { throw new Error("no network"); }, () => S);
+  await assert.rejects(copy(["BRL"], []), /no network/);
+});
+
+test("the keeper writes to the mirror that is in the deployment file, and only adds the three coins there", () => {
+  const live = JSON.parse(readFileSync(new URL("../deployments/testnet.json", import.meta.url), "utf8"));
+  assert.equal(live.mirrorOracle, TESTNET.mirror); // what the app and `verify` read
+  assert.deepEqual(live.whenShut, ["BTC", "ETH", "XLM"]);
 });
 
 test("the keeper starts, and asks for its keys", () => {

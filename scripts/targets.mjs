@@ -1,5 +1,5 @@
 // When the keeper's markets open, close and settle.
-import { QUICK_CLOSE_BEFORE, SETTLE_DELAY } from "@fx-markets/client";
+import { QUICK_CLOSE_BEFORE, SETTLE_DELAY, isCrypto } from "@fx-markets/client";
 
 const HOUR = 3600;
 const DAY = 24 * HOUR;
@@ -61,10 +61,13 @@ export const quickAssets = (settleAt, currencies, coins) => (currenciesTrade(set
 
 /**
  * Are the coins' prices needed on testnet? Not while only currencies are being bet on, so that
- * those never have to wait for a second oracle.
- * @param {number} now @param {boolean} unsettled Is a market on a coin still waiting for its price?
+ * those never have to wait for a second oracle. The last round on a coin settles just after they
+ * open again. Anyone can open a market on a coin for another time, but that isn't a reason.
+ * @param {number} now
+ * @param {{ currency: string, outcome: string, settleAt: number }[]} markets
  */
-export const coinsNeeded = (now, unsettled) => unsettled || !currenciesTrade(now) || !currenciesTrade(now + COIN_LEAD);
+export const coinsNeeded = (now, markets) => !currenciesTrade(now) || !currenciesTrade(now + COIN_LEAD)
+  || markets.some((m) => isCrypto(m.currency) && m.outcome === "Pending" && m.settleAt <= now && !currenciesTrade(m.settleAt));
 
 /** Is it roughly when currencies trade? Not at weekends, on Christmas Day or on New Year's Day. @param {number} t */
 export function currenciesTrade(t) {

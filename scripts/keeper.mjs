@@ -136,6 +136,33 @@ export function pickQuick(history, now) {
   return best.currency ? { currency: best.currency, strike: best.strike } : undefined;
 }
 
+/** How long currencies wait for coins that can't be copied. Markets settle ten minutes after their time. */
+const COIN_PATIENCE = 2 * 60;
+
+/**
+ * Copies currencies and coins together, because a period can be written only once. But if that
+ * keeps failing, whatever the reason, the currencies go alone: coins must never hold them up.
+ * @param {(codes: string[]) => Promise<unknown>} copy Copies the prices of these, or throws.
+ * @param {() => number} now
+ */
+export function currenciesFirst(copy, now) {
+  let failingSince = 0;
+  return async (/** @type {string[]} */ currencies, /** @type {string[]} */ coins) => {
+    if (coins.length) {
+      try {
+        await copy([...currencies, ...coins]);
+        failingSince = 0;
+        return;
+      } catch (e) {
+        failingSince ||= now();
+        if (now() - failingSince < COIN_PATIENCE) throw e;
+        console.warn(`copying currencies without coins: ${/** @type {any} */ (e)?.message}`);
+      }
+    }
+    await copy(currencies);
+  };
+}
+
 /** @param {{ currency: string, strike: bigint }} pick @param {{ closeAt: number, settleAt: number }} times @returns {Terms} */
 export const quickTerms = (pick, times) => ({ ...pick, ...times, records: 1, minRecords: 1 });
 

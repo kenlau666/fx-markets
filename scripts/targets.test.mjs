@@ -64,15 +64,25 @@ test("coins never get a longer market, and currencies none while they are shut",
 });
 
 test("a coin's prices are there well before the first round on it, and until the last is settled", () => {
-  assert.equal(coinsNeeded(at("2027-01-12T12:00:00Z"), false), false); // a weekday needs no second oracle
-  assert.equal(coinsNeeded(at("2027-01-12T12:00:00Z"), true), true);
+  assert.equal(coinsNeeded(at("2027-01-12T12:00:00Z"), []), false); // a weekday needs no second oracle
+  const sunday = { currency: "BTC", outcome: "Pending", settleAt: at("2027-01-17T21:50:00Z") };
+  const after = at("2027-01-17T22:01:00Z");
+  assert.equal(coinsNeeded(after, [sunday]), true);
+  assert.equal(coinsNeeded(after, [{ ...sunday, outcome: "Weaker" }]), false);
+  assert.equal(coinsNeeded(after, [{ ...sunday, currency: "BRL" }]), false);
   const start = at("2026-12-20T00:00:00Z");
   for (let t = start; t < start + 30 * 86_400; t += 300) {
     const { settleAt } = quickTimes(t, Infinity);
     if (currenciesTrade(settleAt)) continue;
     // The keeper looks at 19 prices, five minutes apart, to choose one.
-    for (let back = 0; back <= 19; back++) assert.ok(coinsNeeded(t - back * 300, false), new Date(t * 1000).toISOString());
+    for (let back = 0; back <= 19; back++) assert.ok(coinsNeeded(t - back * 300, []), new Date(t * 1000).toISOString());
   }
+});
+
+test("a stranger's market on a coin doesn't bring coins in on a weekday", () => {
+  const theirs = (/** @type {string} */ settles) => [{ currency: "BTC", outcome: "Pending", settleAt: at(settles) }];
+  assert.equal(coinsNeeded(at("2027-01-12T12:00:00Z"), theirs("2027-01-12T11:50:00Z")), false);
+  assert.equal(coinsNeeded(at("2027-01-12T12:00:00Z"), theirs("2027-01-16T12:00:00Z")), false);
 });
 
 test("no quick market that the keeper couldn't finish", () => {
