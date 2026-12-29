@@ -12,6 +12,7 @@ import { type World, isBusy, loadWorld, withHistory } from "./market";
 import { MarketView } from "./MarketView";
 import { type History, loadHistory } from "./rates";
 import { sawWin, unseenWin } from "./picks";
+import { startLabel } from "./phone";
 import { shorten } from "./Pool";
 import { MarketsLoading, early } from "./Splash";
 import { TopBar, marketIn, pageOf } from "./TopBar";
@@ -220,7 +221,7 @@ export function App() {
             <span className={balance === undefined ? undefined : "wide"}>{shorten(account.publicKey())}</span>
           </button>
         ) : (
-          <button className="quiet" disabled={busy !== null} onClick={connect}>Connect wallet</button>
+          <button className="quiet" disabled={busy !== null} onClick={connect}>{startLabel()}</button>
         )}
       </TopBar>
       {page === "markets" && <Ticker {...{ activity, now, me }} markets={world?.markets ?? new Map()} />}

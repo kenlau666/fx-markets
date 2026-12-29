@@ -32,11 +32,26 @@ const sdkNames: Plugin = {
   load: (id) => (id === "\0sdk" ? Object.keys((globalThis as any).varialSdk).filter((k) => k !== "default").map((k) => `export const ${k} = globalThis.varialSdk.${k};`).join("\n") : undefined),
 };
 
+/** The client's functions that a test replaces, by name. The rest stay real. Set them before loading what uses them. */
+export const standIns: Partial<Record<(typeof REPLACEABLE)[number], (...args: any[]) => unknown>> = {};
+const REPLACEABLE = ["placeBet", "invoke", "read", "rpcServer", "sendAndWait"] as const;
+const CLIENT = "@fx-markets/client";
+Object.assign(globalThis, { standIns });
+const clientStandIns: Plugin = {
+  name: "client-stand-ins", enforce: "pre",
+  resolveId: (id) => (id === CLIENT ? "\0client" : undefined),
+  load: (id) => (id === "\0client" ? [
+    `import * as real from ${JSON.stringify(import.meta.resolve(CLIENT))};`,
+    `export * from ${JSON.stringify(import.meta.resolve(CLIENT))};`,
+    ...REPLACEABLE.map((k) => `export const ${k} = (...args) => (globalThis.standIns.${k} ?? real.${k})(...args);`),
+  ].join("\n") : undefined),
+};
+
 // Test files run side by side, and two servers must not fill one cache.
 const cacheDir = mkdtempSync(join(tmpdir(), "fx-markets-test-"));
 const vite = await createServer({
   cacheDir,
-  root: fileURLToPath(new URL("../..", import.meta.url)), logLevel: "error", appType: "custom", plugins: [sdkNames], ssr: { noExternal: [SDK] },
+  root: fileURLToPath(new URL("../..", import.meta.url)), logLevel: "error", appType: "custom", plugins: [sdkNames, clientStandIns], ssr: { noExternal: [SDK] },
   server: { middlewareMode: true, ws: false, watch: null }, optimizeDeps: { noDiscovery: true },
 });
 /** One of the app's modules, by its name in src. */

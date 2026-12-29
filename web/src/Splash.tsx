@@ -2,6 +2,7 @@
 // may import them: that is what makes the first screen quick.
 import { useState } from "react";
 import { Envelope, SecurityTint } from "./Envelope";
+import { startLabel } from "./phone";
 import { TopBar, marketIn, pageOf } from "./TopBar";
 
 /** What was asked for before the app could do it. The app picks this up when it starts. */
@@ -20,7 +21,7 @@ export function Splash({ failed }: { failed: boolean }) {
     <>
       <SecurityTint />
       <TopBar page={page}>
-        {!returning() && <button className="quiet" disabled={asked} onClick={start}>Connect wallet</button>}
+        {!returning() && <button className="quiet" disabled={asked} onClick={start}>{startLabel()}</button>}
       </TopBar>
       <main>
         {failed && <p className="problem">The app didn't load. Check your connection, then reload the page.</p>}

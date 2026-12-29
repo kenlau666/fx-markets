@@ -539,7 +539,7 @@ footer p { max-width: 90ch; }
 @media (max-width: 940px) {
   .desk { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   html { scroll-padding-bottom: 240px; }
-  .status { inset: 12px 12px auto; justify-items: center; }
+  .status { position: sticky; inset: 12px auto auto; height: 0; justify-items: center; } /* below the header, so that it never covers the account button */
   .hero { grid-template-columns: minmax(0, 1fr); padding: 18px 0 14px; }
   .featured { --slant: 34px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 0; }
   .featured > .above { grid-area: 2 / 1; width: calc(100% + var(--slant) / 2); }
