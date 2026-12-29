@@ -1,9 +1,9 @@
-import { type Market, SEAL_MARGIN, claimsOpen, payoutOf } from "@fx-markets/client";
+import { type Market, type Place, SEAL_MARGIN, claimsOpen, payoutOf, placeOf, sideAt } from "@fx-markets/client";
 import { useEffect, useRef, useState } from "react";
 import { FEE_BPS, KEEPER, accountUrl } from "./config";
 import { Envelope } from "./Envelope";
 import { clock, countdown, dollars } from "./format";
-import { crowdOf, wordFor } from "./market";
+import { crowdOf } from "./market";
 import { rememberedPick } from "./picks";
 import type { ShownBet } from "./use-bets";
 import type { Opening } from "./use-opening";
@@ -25,9 +25,9 @@ export function Pool({ market: m, opening, arrived, me, now, chosen, choose }: {
         {shown.map((b) => (
           <li key={b.id} className={arrived.has(b.id) ? "arrived" : undefined}>
             <button aria-expanded={chosen === b.id} onClick={() => choose(chosen === b.id ? null : b.id)}>
-              <Envelope state={b.side ? "open" : "sealed"} side={b.side} seed={b.sealed} />
+              <Envelope state={b.side ? "open" : "sealed"} place={b.side && placeOf(b.side, m.currency)} seed={b.sealed} />
               <strong>{dollars(b.stake)}</strong> <span>{nameOf(b.user, me)}</span>
-              <span className="sr">{b.side ? `picked ${wordFor(b.side)}` : "sealed pick"}</span>
+              <span className="sr">{b.side ? `picked ${placeOf(b.side, m.currency)}` : "sealed pick"}</span>
               {!running && <Result market={m} bet={b} now={now} />}
             </button>
           </li>
@@ -42,7 +42,7 @@ export function Pool({ market: m, opening, arrived, me, now, chosen, choose }: {
 
 /** How the pool splits. Covered until the seals open, then it fills up from both ends. */
 export function Split({ market: m, opening, now }: { market: Market; opening: Opening; now: number }) {
-  const { above, below } = sidesOf(opening.bets);
+  const { above, below } = totalsOf(m, opening.bets);
   const keyAt = m.closeAt + SEAL_MARGIN;
   const covered = above + below === 0n;
   const share = (n: bigint) => `${(Number(n) / Math.max(1, Number(m.pool))) * 100}%`;
@@ -56,8 +56,8 @@ export function Split({ market: m, opening, now }: { market: Market; opening: Op
         </p>
       ) : (
         <>
-          <span className="split-side Weaker" style={{ width: share(above) }} />
-          <span className="split-side Stronger" style={{ width: share(below) }} />
+          <span className="split-side above" style={{ width: share(above) }} />
+          <span className="split-side below" style={{ width: share(below) }} />
           <p className="sr">{dollars(above)} above, {dollars(below)} below</p>
         </>
       )}
@@ -65,9 +65,10 @@ export function Split({ market: m, opening, now }: { market: Market; opening: Op
   );
 }
 
-export function sidesOf(bets: ShownBet[]) {
-  const sum = (side: "Weaker" | "Stronger") => bets.reduce((n, b) => (b.side === side ? n + b.stake : n), 0n);
-  return { above: sum("Weaker"), below: sum("Stronger") };
+/** What is known to be staked above and below the line. */
+export function totalsOf(m: Market, bets: ShownBet[]) {
+  const on = (place: Place) => bets.reduce((n, b) => (b.side === sideAt(place, m.currency) ? n + b.stake : n), 0n);
+  return { above: on("above"), below: on("below") };
 }
 
 /** What there is to say about the bets, below them. */
@@ -76,12 +77,12 @@ export function PoolNotes({ market: m, opening, me, now, chosen }: {
 }) {
   const { bets } = opening;
   const detail = bets.find((b) => b.id === chosen);
-  const crowd = opening.running ? null : crowdOf(bets, KEEPER);
+  const crowd = opening.running ? null : crowdOf(bets, m.currency, KEEPER);
   const house = bets.some((b) => b.user === KEEPER);
   if (!detail && !crowd && !house) return null;
   return (
     <div className="pool-notes">
-      {detail && <OnChain bet={detail} mine={detail.user === me} />}
+      {detail && <OnChain market={m} bet={detail} mine={detail.user === me} />}
       {crowd && (
         <p className="hint">
           Without the house's money: {crowd.people} accounts put {dollars(crowd.above)} on
@@ -106,7 +107,7 @@ function Result({ market: m, bet, now }: { market: Market; bet: ShownBet; now: n
 }
 
 /** One bet, exactly as anyone can read it from the contract's storage. */
-function OnChain({ bet, mine }: { bet: ShownBet; mine: boolean }) {
+function OnChain({ market, bet, mine }: { market: Market; bet: ShownBet; mine: boolean }) {
   const remembered = mine && !bet.side && rememberedPick(bet);
   const body = new TextDecoder().decode(bet.sealed).split("\n").slice(1, -2).join("");
   return (
@@ -115,9 +116,9 @@ function OnChain({ bet, mine }: { bet: ShownBet; mine: boolean }) {
       <dl>
         <div><dt>Account</dt><dd><a href={accountUrl(bet.user)}>{shorten(bet.user)}</a>{bet.user !== KEEPER && <> · <a href={`#record-${bet.user}`}>Track record</a></>}</dd></div>
         <div><dt>Stake</dt><dd>{dollars(bet.stake)}</dd></div>
-        <div><dt>Pick</dt><dd>{bet.side ? wordFor(bet.side) : <code>{body.slice(-132)}</code>}</dd></div>
+        <div><dt>Pick</dt><dd>{bet.side ? placeOf(bet.side, market.currency) : <code>{body.slice(-132)}</code>}</dd></div>
       </dl>
-      {remembered && <p className="hint">You picked {wordFor(remembered)}. That is stored in this browser and nowhere else.</p>}
+      {remembered && <p className="hint">You picked {placeOf(remembered, market.currency)}. That is stored in this browser and nowhere else.</p>}
     </div>
   );
 }

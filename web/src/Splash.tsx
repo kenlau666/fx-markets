@@ -34,7 +34,7 @@ export function Splash({ failed }: { failed: boolean }) {
 export function Hero() {
   return (
     <section className="hero">
-      <h1><span><b className="Weaker">Above</b> or <b className="Stronger">below?</b></span> Your pick stays sealed.</h1>
+      <h1><span><b className="above">Above</b> or <b className="below">below?</b></span> Your pick stays sealed.</h1>
       <ol>
         <li>Pick where a currency goes next.</li>
         <li>Seal it. Nobody can see your side, or copy it.</li>
@@ -51,8 +51,8 @@ export function MarketsLoading({ route }: { route: string }) {
     <>
       {!returning() && <Hero />}
       <section className="quick featured loading-arena" aria-busy="true">
-        <div className="side Weaker"><b>Above</b></div>
-        <div className="side Stronger"><b>Below</b></div>
+        <div className="side above"><b>Above</b></div>
+        <div className="side below"><b>Below</b></div>
         <div className="featured-wait"><Envelope state="sealed" /><p>Loading markets from Stellar…</p></div>
       </section>
       <ul className="cards" aria-hidden="true">{Array.from({ length: 8 }, (_, i) => <li key={i} className="card blank" />)}</ul>
@@ -64,8 +64,8 @@ function ArenaLoading() {
   return (
     <section className="ticket loading-arena" aria-busy="true">
       <div className="ring">
-        <div className="side Weaker"><b>Above</b></div>
-        <div className="side Stronger"><b>Below</b></div>
+        <div className="side above"><b>Above</b></div>
+        <div className="side below"><b>Below</b></div>
         <div className="pool"><Envelope state="sealed" /><p>Loading markets from Stellar…</p></div>
       </div>
     </section>

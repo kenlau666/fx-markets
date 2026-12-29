@@ -92,7 +92,7 @@ async function loadSpots(): Promise<Record<string, Spot>> {
   const spots = await Promise.all(
     Object.keys(CURRENCIES).map(async (code) => {
       const p = await read(TESTNET, MIRROR, "lastprice", assetScVal(code));
-      return p ? ([[code, { rate: toRate(p.price), at: Number(p.timestamp) }]] as const) : [];
+      return p ? ([[code, { rate: toRate(p.price, code), at: Number(p.timestamp) }]] as const) : [];
     }),
   );
   return Object.fromEntries(spots.flat());

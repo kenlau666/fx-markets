@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { clock, rate, shortTime } from "./format";
+import { pairOf } from "@fx-markets/client";
 import type { Point } from "./rates";
 
 interface Props {
@@ -72,7 +73,7 @@ export function PriceChart({ currency, points, strike, marks }: Props) {
     <div className="chart" ref={box} onPointerMove={pick} onPointerDown={pick} onPointerLeave={() => setHovered(null)}>
       <svg
         width={width} height={height} role="img"
-        aria-label={`USD/${currency} over the last 24 hours: from ${rate(points[0].rate)} to ${rate(last.rate)}, between ${rate(Math.min(...rates))} and ${rate(Math.max(...rates))}. The line is ${rate(strike)}.`}
+        aria-label={`${pairOf(currency)} over the last 24 hours: from ${rate(points[0].rate)} to ${rate(last.rate)}, between ${rate(Math.min(...rates))} and ${rate(Math.max(...rates))}. The line is ${rate(strike)}.`}
       >
         <defs>
           <clipPath id={`${id}up`}><rect x="0" y="0" width={width} height={Math.max(0, y(strike))} /></clipPath>
@@ -102,11 +103,11 @@ export function PriceChart({ currency, points, strike, marks }: Props) {
           <path d={`M-9 0L0 ${-TAG_HEIGHT / 2}H78V${TAG_HEIGHT / 2}H0Z`} />
           <text x="36" y="5" textAnchor="middle">{rate(strike)}</text>
         </g>
-        <g className={`chart-tag ${above ? "Weaker" : "Stronger"}`} transform={`translate(${right + 10} ${rateTag})`}>
+        <g className={`chart-tag ${above ? "above" : "below"}`} transform={`translate(${right + 10} ${rateTag})`}>
           <path d={`M-9 0L0 ${-TAG_HEIGHT / 2}H78V${TAG_HEIGHT / 2}H0Z`} />
           <text x="36" y="5" textAnchor="middle">{rate(last.rate)}</text>
         </g>
-        <g className={`chart-dot ${above ? "Weaker" : "Stronger"}`} transform={`translate(${x(last.at)} ${y(last.rate)})`}>
+        <g className={`chart-dot ${above ? "above" : "below"}`} transform={`translate(${x(last.at)} ${y(last.rate)})`}>
           <circle className="pulse" r="5" />
           <circle r="5" />
         </g>

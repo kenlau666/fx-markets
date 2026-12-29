@@ -1,4 +1,4 @@
-import { type Market, SETTLE_DELAY, isQuick, toRate } from "@fx-markets/client";
+import { type Market, SETTLE_DELAY, isQuick, pairOf, placeOf, strikeRate } from "@fx-markets/client";
 import { ActivityFeed } from "./ActivityFeed";
 import type { ViewProps } from "./App";
 import { FEE_BPS } from "./config";
@@ -43,7 +43,7 @@ function MarketPage({ market: m, open, past, points, ...props }: Omit<ViewProps,
           <nav className="rounds" aria-label="Markets on this currency">
             {past.slice(0, PAST_SHOWN).reverse().map((p) => (
               <a key={p.id} href={`#market-${p.id}`} aria-current={p.id === m.id ? "true" : undefined}>
-                {p.outcome === "Weaker" || p.outcome === "Stronger" ? <Arrow side={p.outcome} /> : <i className="dot-waiting" />}
+                {p.outcome === "Weaker" || p.outcome === "Stronger" ? <Arrow place={placeOf(p.outcome, p.currency)} /> : <i className="dot-waiting" />}
                 {shortTime(p.settleAt)}
               </a>
             ))}
@@ -55,7 +55,7 @@ function MarketPage({ market: m, open, past, points, ...props }: Omit<ViewProps,
             ))}
           </nav>
           <PriceChart
-            currency={m.currency} points={points} strike={toRate(m.strike)}
+            currency={m.currency} points={points} strike={strikeRate(m)}
             marks={[{ at: m.closeAt, label: "Betting closed" }, { at: m.settleAt, label: "Settlement time" }]}
           />
           <details className="rules">
@@ -81,7 +81,7 @@ function QuickStrip({ market: m, now }: { market: Market; now: number }) {
     <a className="quick strip" href={`#market-${m.id}`}>
       <strong className="flash">Quick round</strong>
       <span>
-        USD/{m.currency} above or below {rate(toRate(m.strike))}. Bet within {countdown(m.closeAt - now)}, see who won in about {Math.ceil((paid - now) / 60)} minutes.
+        {pairOf(m.currency)} above or below {rate(strikeRate(m))}. Bet within {countdown(m.closeAt - now)}, see who won in about {Math.ceil((paid - now) / 60)} minutes.
       </span>
       <span className="button primary">Play</span>
     </a>

@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { isQuick, toRate } from "@fx-markets/client";
 import { existing, existingQuick, pickQuick, quickTerms, usualTerms } from "./keeper.mjs";
-import { marketTimes, quickTimes } from "./targets.mjs";
+import { currenciesTrade, marketTimes, quickTimes } from "./targets.mjs";
 
 const FILE = "data/reflector-fx-2026-12-28.csv"; // it says where the prices came from
 const RESOLUTION = 300; // seconds between prices
@@ -32,13 +32,13 @@ for (let time = first; time <= last; time += RESOLUTION) {
   const now = time + DELAY;
   for (const currency of currencies) {
     for (const when of marketTimes(now)) {
-      const terms = usualTerms(currency, toRate(prices.get(latest)[currency]), when);
+      const terms = usualTerms(currency, toRate(prices.get(latest)[currency], currency), when);
       // At the first price, these would have been open already, on a line we can't know.
       if (!existing(markets, terms, now)) markets.push({ ...terms, unknown: time === first });
     }
   }
   const quick = quickTimes(now, Infinity);
-  if (!quick || existingQuick(markets, quick.settleAt) || time < first + (HISTORY - 1) * RESOLUTION) continue;
+  if (!currenciesTrade(quick.settleAt) || existingQuick(markets, quick.settleAt) || time < first + (HISTORY - 1) * RESOLUTION) continue;
   const recent = known(time, HISTORY);
   const pick = pickQuick(Object.fromEntries(currencies.map((c) => [c, recent.map((t) => ({ price: prices.get(t)[c], timestamp: t }))])), now);
   if (pick) markets.push(quickTerms(pick, quick));

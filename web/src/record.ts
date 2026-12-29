@@ -1,6 +1,6 @@
 // An account's track record, from what anyone can read on the chain. Nothing here touches the
 // network, or knows more than a stranger does: a pick this browser remembers must never get in.
-import { type Bet, type Market, SEAL_MARGIN, claimsOpen, isQuick, payoutOf } from "@fx-markets/client";
+import { type Bet, type Market, SEAL_MARGIN, claimsOpen, isQuick, payoutOf, sideAt } from "@fx-markets/client";
 
 /**
  * How one market went for the account. Several bets on a market count as one result, so that
@@ -77,8 +77,8 @@ function roundOf(market: Market, bets: Bet[], now: number, feeBps: number): Roun
   const round = {
     market,
     stake: sum(bets, (b) => b.stake),
-    above: sum(bets.filter((b) => b.pick === "Weaker"), (b) => b.stake),
-    below: sum(bets.filter((b) => b.pick === "Stronger"), (b) => b.stake),
+    above: sum(bets.filter((b) => b.pick === sideAt("above", market.currency)), (b) => b.stake),
+    below: sum(bets.filter((b) => b.pick === sideAt("below", market.currency)), (b) => b.stake),
     unopened: sum(bets.filter((b) => !b.pick), (b) => b.stake),
   };
   if (market.outcome === "Pending" || !claimsOpen(market, now)) return { ...round, result: "undecided", profit: 0n };

@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { scValToNative } from "@stellar/stellar-sdk";
 import {
-  OPEN_WINDOW, UNIT, claimsOpen, commitmentHash, marketParams, openSeal, payoutOf, roundRate, sealPick,
-  drandKey, sealRound, toOraclePrice, toRate,
+  OPEN_WINDOW, UNIT, claimsOpen, commitmentHash, marketParams, openSeal, oracleFor, pairOf, payoutOf, placeOf, pricesIn, rateDecimals, roundRate, sealPick,
+  drandKey, sealRound, sideAt, toOraclePrice, toRate,
 } from "./index.mjs";
 
 const bet = {
@@ -75,8 +75,35 @@ test("claims start when every pick is open, or the window is over", () => {
 });
 
 test("rates and oracle prices are inverses, and strikes are round", () => {
-  for (const rate of [5.652, 1450, 89.95]) {
-    assert.ok(Math.abs(toRate(toOraclePrice(rate)) / rate - 1) < 1e-9);
+  for (const [rate, code] of /** @type {[number, string][]} */ ([[5.652, "BRL"], [1450, "NGN"], [89.95, "INR"], [48_676.4, "BTC"], [0.11084, "XLM"]])) {
+    assert.ok(Math.abs(toRate(toOraclePrice(rate, code), code) / rate - 1) < 1e-9);
   }
+  assert.equal(toOraclePrice(48_676.4, "BTC"), 4_867_640_000_000_000_000n);
   assert.deepEqual([5.6527, 1452.3, 89.97, 58.71, 17.982].map(roundRate), [5.655, 1450, 89.95, 58.7, 18]);
+  assert.deepEqual([48_676.4, 1560.2, 0.110788].map(roundRate), [48_700, 1560, 0.111]);
+  assert.deepEqual([5.65, 1398, 48_676, 0.1108].map(rateDecimals), [4, 1, 1, 5]);
+});
+
+test("a period's prices are matched to their assets by the oracle's mask", () => {
+  // As Reflector stored them on 29 December 2026, without the coins it had no price for.
+  const codes = "BTC ETH USDT XRP SOL USDC ADA AVAX DOT MATIC LINK DAI ATOM XLM UNI EURC".split(" ");
+  const mask = new Uint8Array(32);
+  mask.set([0xff, 0xe4]);
+  const prices = Array.from({ length: 12 }, (_, i) => String(i));
+  const found = pricesIn({ mask, prices }, codes);
+  assert.deepEqual([found.BTC, found.LINK, found.XLM, found.EURC], [0n, 8n, 9n, 11n]);
+  assert.equal(found.MATIC, undefined);
+  assert.deepEqual(pricesIn({ mask, prices: prices.slice(1) }, codes), {});
+});
+
+test("a stronger currency ends below its line, and a stronger coin above", () => {
+  assert.deepEqual(["BRL", "BTC"].map(pairOf), ["USD/BRL", "BTC/USD"]);
+  assert.deepEqual(["BRL", "BTC"].map((c) => placeOf("Stronger", c)), ["below", "above"]);
+  for (const code of ["BRL", "BTC"]) {
+    for (const place of /** @type {const} */ (["above", "below"])) assert.equal(placeOf(sideAt(place, code), code), place);
+    // The contract calls a higher oracle price Stronger, whatever people quote.
+    const [line, end] = [toOraclePrice(100, code), toOraclePrice(101, code)];
+    assert.equal(placeOf(end > line ? "Stronger" : "Weaker", code), "above");
+  }
+  assert.notEqual(oracleFor("BRL"), oracleFor("BTC"));
 });

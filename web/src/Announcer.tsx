@@ -1,12 +1,13 @@
 // Words that slam onto the screen at big moments. Only call `announce` for something that has
 // happened: the chain says so, or the clock the contract goes by.
+import type { Place } from "@fx-markets/client";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
 export interface Line {
   id: number;
   text: string;
   sub?: string;
-  tone: "wax" | "Weaker" | "Stronger";
+  tone: "wax" | Place;
 }
 
 const SHOWN_MS = 1700;

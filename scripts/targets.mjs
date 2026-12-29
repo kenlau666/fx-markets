@@ -26,7 +26,7 @@ const KINDS = [
 export function marketTimes(now) {
   return KINDS.map(({ every, offset, ahead, closes, fridays }) => {
     let settleAt = Math.ceil((now + ahead - offset) / every) * every + offset;
-    while (!isTradingTime(settleAt) || (fridays && new Date(settleAt * 1000).getUTCDay() !== 5)) settleAt += every;
+    while (!currenciesTrade(settleAt) || (fridays && new Date(settleAt * 1000).getUTCDay() !== 5)) settleAt += every;
     return { settleAt, closeAt: settleAt - closes };
   }).filter((m, i, all) => all.findIndex((o) => o.settleAt === m.settleAt) === i);
 }
@@ -38,19 +38,36 @@ const QUICK_LEAD = 180;
 const QUICK_PAYOUT = 120;
 
 /**
- * The quick market that should be taking bets now, or none while currency markets are shut,
- * or when the keeper won't be there to finish it.
+ * The quick market that should be taking bets now, or none if the keeper won't be there to
+ * finish it. What it is on depends on whether currencies trade: see `quickAssets`.
  * @param {number} now @param {number} until When the keeper stops.
  * @returns {{ settleAt: number, closeAt: number } | undefined}
  */
 export function quickTimes(now, until) {
   const settleAt = Math.ceil((now + QUICK_LEAD + QUICK_CLOSE_BEFORE) / QUICK_EVERY) * QUICK_EVERY;
-  if (!isTradingTime(settleAt) || settleAt + SETTLE_DELAY + QUICK_PAYOUT > until) return undefined;
+  if (settleAt + SETTLE_DELAY + QUICK_PAYOUT > until) return undefined;
   return { settleAt, closeAt: settleAt - QUICK_CLOSE_BEFORE };
 }
 
-/** Roughly when currencies trade: not at weekends, on Christmas Day or on New Year's Day. */
-function isTradingTime(/** @type {number} */ t) {
+/** How long before currency markets shut the coins' prices are needed, to see how much each has moved. */
+const COIN_LEAD = 2.5 * HOUR;
+
+/**
+ * What the quick market that settles then may be on: a currency, or a coin while currency
+ * markets are shut, so that there is always a round to play.
+ * @param {number} settleAt @param {string[]} currencies @param {string[]} coins
+ */
+export const quickAssets = (settleAt, currencies, coins) => (currenciesTrade(settleAt) ? currencies : coins);
+
+/**
+ * Are the coins' prices needed on testnet? Not while only currencies are being bet on, so that
+ * those never have to wait for a second oracle.
+ * @param {number} now @param {boolean} unsettled Is a market on a coin still waiting for its price?
+ */
+export const coinsNeeded = (now, unsettled) => unsettled || !currenciesTrade(now) || !currenciesTrade(now + COIN_LEAD);
+
+/** Is it roughly when currencies trade? Not at weekends, on Christmas Day or on New Year's Day. @param {number} t */
+export function currenciesTrade(t) {
   const d = new Date(t * 1000);
   const [day, hour] = [d.getUTCDay(), d.getUTCHours()];
   const holiday = ["12-25", "01-01"].includes(d.toISOString().slice(5, 10));

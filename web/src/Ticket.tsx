@@ -1,18 +1,19 @@
 import {
-  type Market, SEAL_MARGIN, SETTLE_DELAY, type Side, TESTNET, UNIT, VOID_AFTER, invoke, isQuick, openBet, placeBet, toRate, u64,
+  type Market, type Place, SEAL_MARGIN, SETTLE_DELAY, TESTNET, UNIT, VOID_AFTER, invoke, isQuick, openBet, pairOf, placeBet, placeOf,
+  settleRate, sideAt, strikeRate, u64,
 } from "@fx-markets/client";
 import { useEffect, useRef, useState } from "react";
 import type { ViewProps } from "./App";
-import { carriedSide, dropCarried } from "./carry";
+import { carriedPlace, dropCarried } from "./carry";
 import { CURRENCIES, FEE_BPS, MARKETS, MIN_STAKE } from "./config";
 import { explain } from "./errors";
 import { ago, dayTime, dollars, gap, rate } from "./format";
 import { LateNotice } from "./LateNotice";
-import { type Spot, canSettle, wordFor } from "./market";
+import { type Spot, canSettle } from "./market";
 import { Coin, Countdown, Rolling } from "./numbers";
 import { onPhone } from "./phone";
 import { rememberPick, rememberedPick } from "./picks";
-import { Pool, PoolNotes, Split, sidesOf, useArrivals } from "./Pool";
+import { Pool, PoolNotes, Split, totalsOf, useArrivals } from "./Pool";
 import { SealDialog } from "./SealDialog";
 import { type Sealing, mayHaveLanded, sealingState, stakeProblem } from "./sealing";
 import { sfx } from "./sfx";
@@ -23,7 +24,8 @@ import { type Opening, useOpening } from "./use-opening";
 import type { Wallet } from "./wallet";
 
 const STAKES = [5, 10, 25, 50];
-const SIDES: Side[] = ["Weaker", "Stronger"]; // above, below
+const PLACES: Place[] = ["above", "below"];
+export const LABEL: Record<Place, string> = { above: "Above", below: "Below" };
 const RECHECK_MS = 5_000;
 const PHONE = "(max-width: 940px)"; // where styles.css turns the bet form into a sheet
 const REACH_PX = 110; // about the middle of the big buttons
@@ -35,7 +37,7 @@ export function Ticket(props: Props) {
   const { market: m, world, account, now, refresh } = props;
   // Kept here, so that a bet on its way isn't forgotten when betting closes.
   const [sealing, setSealing] = useState<Sealing | null>(null);
-  const [side, setSide] = useState<Side | null>(() => carriedSide(m.id));
+  const [place, setPlace] = useState<Place | null>(() => carriedPlace(m.id));
   useEffect(dropCarried, []);
   const [chosen, setChosen] = useState<number | null>(null);
   const state = sealing && sealingState(sealing, world.mine);
@@ -60,32 +62,33 @@ export function Ticket(props: Props) {
   }, [state, refresh]);
 
   const mood = open ? (left <= 10 ? "last-ten" : left <= 60 ? "last-minute" : "") : now < m.closeAt + SEAL_MARGIN ? "waiting" : opening.running ? "opening" : "";
-  const totals = sidesOf(opening.bets);
-  const choose = (s: Side) => { sfx.pick(); setSide(s === side ? null : s); };
+  const totals = totalsOf(m, opening.bets);
+  const choose = (p: Place) => { sfx.pick(); setPlace(p === place ? null : p); };
   return (
-    <section className={`ticket ${open ? "dock" : "over"} ${side && open ? "unfolded" : reach === "far" && open ? "thumbs-only" : ""} ${mood}`} aria-label={open ? "Place a bet" : "Result"}>
+    <section className={`ticket ${open ? "dock" : "over"} ${place && open ? "unfolded" : reach === "far" && open ? "thumbs-only" : ""} ${mood}`} aria-label={open ? "Place a bet" : "Result"}>
       <MatchHead {...{ market: m, now }} spot={world.spots[m.currency]} />
       <Split {...{ market: m, opening, now }} />
       <div ref={ring} key={arrived.size} className={`ring ${arrived.size ? "bump" : ""}`} role="group" aria-label="Above or below">
-        {SIDES.map((s) => (
+        {PLACES.map((p) => (
           <Panel
-            key={s} side={s} market={m} open={open} picked={side} settled={settled}
-            total={s === "Weaker" ? totals.above : totals.below} opening={opening}
-            onPick={() => choose(s)}
+            key={p} place={p} market={m} open={open} picked={place} settled={settled}
+            total={totals[p]} opening={opening}
+            onPick={() => choose(p)}
           />
         ))}
         <Pool {...{ market: m, opening, arrived, me, now, chosen }} choose={setChosen} />
         {open && left <= 10 && left > 0 && <b key={left} className="final" aria-hidden="true">{left}</b>}
       </div>
       <LateNotice world={world} now={now} />
-      {open ? <BetForm {...props} {...{ side, setSide, setSealing }} sides={reach === "far" || (side && reach === "near") ? choose : null} /> : <Steps {...props} bets={known} opened={opening.done && !opening.running} />}
+      {open ? <BetForm {...props} {...{ place, setPlace, setSealing }} places={reach === "far" || (place && reach === "near") ? choose : null} /> : <Steps {...props} bets={known} opened={opening.done && !opening.running} />}
       {mine.length > 0 && (
         <ul className="mine-here">
           {mine.map((b) => {
             const pick = b.pick ?? rememberedPick(b);
+            const at = pick && placeOf(pick, m.currency);
             return (
               <li key={b.id}>
-                {pick && <Arrow side={pick} />} You sealed {pick ? <strong>{wordFor(pick)}</strong> : "a pick"} for {dollars(b.stake)}
+                {at && <Arrow place={at} />} You sealed {at ? <strong>{at}</strong> : "a pick"} for {dollars(b.stake)}
               </li>
             );
           })}
@@ -126,25 +129,26 @@ function useOutOfReach(ring: React.RefObject<HTMLDivElement | null>): "near" | "
 }
 
 /** One corner. A button while betting is open, then where its side of the pool adds up. */
-function Panel({ side: s, market: m, open, picked, settled, total, opening, onPick }: {
-  side: Side; market: Market; open: boolean; picked: Side | null; settled: boolean; total: bigint; opening: Opening; onPick: () => void;
+function Panel({ place, market: m, open, picked, settled, total, opening, onPick }: {
+  place: Place; market: Market; open: boolean; picked: Place | null; settled: boolean; total: bigint; opening: Opening; onPick: () => void;
 }) {
-  const strike = rate(toRate(m.strike));
-  const name = <><Arrow side={s} /> <b>{s === "Weaker" ? "Above" : "Below"}</b></>;
+  const strike = rate(strikeRate(m));
+  const name = <><Arrow place={place} /> <b>{LABEL[place]}</b></>;
+  const side = sideAt(place, m.currency);
   if (open) {
     return (
       <div className="sides">
-        <button className={`side ${s}`} aria-pressed={s === picked} onClick={onPick}>{name} <span>{strike}</span></button>
+        <button className={`side ${place}`} aria-pressed={place === picked} onClick={onPick}>{name} <span>{strike}</span></button>
       </div>
     );
   }
-  const result = !settled || m.outcome === "Void" ? "" : m.outcome === s ? "won" : "lost";
+  const result = !settled || m.outcome === "Void" ? "" : m.outcome === side ? "won" : "lost";
   const { latest } = opening;
   return (
-    <div className={`side ${s} ${result}`}>
+    <div className={`side ${place} ${result}`}>
       {name}
       {opening.bets.some((b) => b.side) && <strong key={String(total)} className="total">{dollars(total)}</strong>}
-      {latest?.side === s && <i key={latest.id} className="gain" aria-hidden="true">+{dollars(latest.stake)}</i>}
+      {latest?.side === side && <i key={latest.id} className="gain" aria-hidden="true">+{dollars(latest.stake)}</i>}
       {result === "won" && <em className="stamp">Wins</em>}
     </div>
   );
@@ -152,24 +156,24 @@ function Panel({ side: s, market: m, open, picked, settled, total, opening, onPi
 
 /** What this market asks, where the rate is now, and how long is left. */
 function MatchHead({ market: m, spot, now }: { market: Market; spot?: Spot; now: number }) {
-  const strike = toRate(m.strike);
-  const settled = m.settlePrice > 0n ? toRate(m.settlePrice) : null;
+  const strike = strikeRate(m);
+  const settled = m.settlePrice > 0n ? settleRate(m) : null;
   const shown = settled ?? spot?.rate;
-  const side: Side | null = !shown ? null : shown >= strike ? "Weaker" : "Stronger";
+  const place: Place | null = !shown ? null : shown >= strike ? "above" : "below";
   return (
     <header className="market-head">
       <Coin currency={m.currency} />
       <div>
-        <h1>USD/{m.currency} above or below {rate(strike)}?</h1>
+        <h1>{pairOf(m.currency)} above or below {rate(strike)}?</h1>
         <p>{isQuick(m) && <span className="tag">Quick</span>}{CURRENCIES[m.currency]}, {dayTime(m.settleAt)}</p>
       </div>
-      {shown && side && (
+      {shown && place && (
         <dl className="prices">
-          <div className={side}>
+          <div className={place}>
             <dt>{settled ? "It ended at" : `Reflector, ${ago(now - spot!.at)}`}</dt>
             <dd>
               <Rolling text={rate(shown, settled ? strike : undefined)} />
-              <small><Arrow side={side} /> {gap(shown, strike)} {wordFor(side)}</small>
+              <small><Arrow place={place} /> {gap(shown, strike)} {place}</small>
             </dd>
           </div>
         </dl>
@@ -180,21 +184,21 @@ function MatchHead({ market: m, spot, now }: { market: Market; spot?: Spot; now:
 }
 
 /** Once a side is picked, this slides up from the bottom of a phone. */
-function BetForm({ market: m, account, balance, busy, act, connect, tryIt, side, setSide, setSealing, sides }: Props & {
-  side: Side | null; setSide: (s: Side | null) => void;
+function BetForm({ market: m, account, balance, busy, act, connect, tryIt, place, setPlace, setSealing, places }: Props & {
+  place: Place | null; setPlace: (p: Place | null) => void;
   /** Shows the two sides here as well, within reach of a thumb. */
-  sides: ((s: Side) => void) | null;
+  places: ((p: Place) => void) | null;
   setSealing: React.Dispatch<React.SetStateAction<Sealing | null>>;
 }) {
   const [stake, setStake] = useState("10");
   const amount = BigInt(Math.round((Number(stake) || 0) * 100)) * (UNIT / 100n);
   const hours = Math.round((m.settleAt - m.closeAt) / 3600);
   const phone = onPhone();
-  const problem = side ? stakeProblem(amount, MIN_STAKE, balance ?? null) : "Pick a side";
+  const problem = place ? stakeProblem(amount, MIN_STAKE, balance ?? null) : "Pick a side";
 
   const bet = async () => {
-    if (!account || !side) return;
-    const pick = side;
+    if (!account || !place) return;
+    const pick = sideAt(place, m.currency);
     const update = (more: Partial<Sealing>) => setSealing((s) => s && { ...s, ...more });
     setSealing({ market: m, side: pick, stake: amount, asks: account.asks });
     const wallet: Wallet = {
@@ -215,7 +219,7 @@ function BetForm({ market: m, account, balance, busy, act, connect, tryIt, side,
           },
         });
         update({ hash });
-        setSide(null);
+        setPlace(null);
         return { hash };
       } catch (e) {
         update({ error: { text: explain(e), unsure: mayHaveLanded(e) } });
@@ -226,11 +230,11 @@ function BetForm({ market: m, account, balance, busy, act, connect, tryIt, side,
 
   return (
     <div className="ticket-more">
-      {sides && (
+      {places && (
         <div className="thumbs" role="group" aria-label="Above or below, again">
-          {SIDES.map((s) => (
-            <button key={s} className={s} aria-pressed={s === side} onClick={() => sides(s)}>
-              <Arrow side={s} /> {s === "Weaker" ? "Above" : "Below"} {rate(toRate(m.strike))}
+          {PLACES.map((p) => (
+            <button key={p} className={p} aria-pressed={p === place} onClick={() => places(p)}>
+              <Arrow place={p} /> {LABEL[p]} {rate(strikeRate(m))}
             </button>
           ))}
         </div>
@@ -326,15 +330,16 @@ function settledOn(m: Market) {
 export function Outcome({ market: m }: { market: Market }) {
   if (m.outcome === "Pending") return null;
   if (m.settlePrice === 0n) return <>No price came, so stakes go back</>;
-  const price = rate(toRate(m.settlePrice), toRate(m.strike));
+  const price = rate(settleRate(m), strikeRate(m));
   if (m.outcome === "Void") return <>A tie at {price}, so stakes go back</>;
-  return <><Arrow side={m.outcome} /> It ended {wordFor(m.outcome)}, at {price}</>;
+  const place = placeOf(m.outcome, m.currency);
+  return <><Arrow place={place} /> It ended {place}, at {price}</>;
 }
 
-export function Arrow({ side }: { side: Side }) {
+export function Arrow({ place }: { place: Place }) {
   return (
-    <svg className={`arrow ${side}`} viewBox="0 0 12 10" aria-hidden="true">
-      <polygon points={side === "Weaker" ? "6,0 12,10 0,10" : "6,10 12,0 0,0"} />
+    <svg className={`arrow ${place}`} viewBox="0 0 12 10" aria-hidden="true">
+      <polygon points={place === "above" ? "6,0 12,10 0,10" : "6,10 12,0 0,0"} />
     </svg>
   );
 }

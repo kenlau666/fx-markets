@@ -1,9 +1,8 @@
-import { type Market, toRate } from "@fx-markets/client";
+import { type Market, pairOf, placeOf, strikeRate } from "@fx-markets/client";
 import type { ReactNode } from "react";
 import type { Activity } from "./activity";
 import { KEEPER, txUrl } from "./config";
 import { ago, dollars, rate } from "./format";
-import { wordFor } from "./market";
 import { nameOf } from "./Pool";
 
 const LISTED = 7;
@@ -76,7 +75,7 @@ export function ActivityFeed({ activity, markets, me, now }: Props) {
 const isHouseBet = (a: Activity) => a.kind === "bet_placed" && a.user === KEEPER;
 
 function sentence(e: Entry, m: Market | undefined, me: string | null): ReactNode {
-  const pair = m ? `USD/${m.currency}` : `market ${e.marketId}`;
+  const pair = m ? pairOf(m.currency) : `market ${e.marketId}`;
   const who = <strong>{e.user && nameOf(e.user, me)}</strong>;
   switch (e.kind) {
     case "bet_placed":
@@ -84,14 +83,17 @@ function sentence(e: Entry, m: Market | undefined, me: string | null): ReactNode
         ? <>{who} sealed {e.count} bets, {dollars(e.amount!)} in all</>
         : <>{who} sealed {dollars(e.amount!)} on {pair}</>;
     case "opened":
-      return <>A {dollars(e.amount!)} seal opened on {pair}: <Side side={e.side} /></>;
+      return <>A {dollars(e.amount!)} seal opened on {pair}: <Ended side={e.side} market={m} /></>;
     case "settled":
       if (e.side === "Void") return <>{pair} was called off, stakes go back</>;
-      return <>{pair} settled <Side side={e.side} /> {m && rate(toRate(m.strike))}</>;
+      return <>{pair} settled <Ended side={e.side} market={m} /> {m && rate(strikeRate(m))}</>;
     case "paid":
       return <>{who} {e.user === me ? "were" : "was"} paid {dollars(e.amount!)} on {pair}</>;
   }
 }
 
-const Side = ({ side }: { side: Activity["side"] }) =>
-  side && side !== "Void" ? <strong className={`word ${side}`}>{wordFor(side)}</strong> : null;
+function Ended({ side, market }: { side: Activity["side"]; market?: Market }) {
+  if (!side || side === "Void" || !market) return null;
+  const place = placeOf(side, market.currency);
+  return <strong className={`word ${place}`}>{place}</strong>;
+}

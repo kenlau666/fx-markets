@@ -1,11 +1,11 @@
-import { SEAL_MARGIN, SETTLE_DELAY, isQuick, toRate } from "@fx-markets/client";
+import { SEAL_MARGIN, SETTLE_DELAY, isQuick, pairOf, settleRate, strikeRate } from "@fx-markets/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { useEffect, useState } from "react";
 import { CURRENCIES, KEEPER, accountUrl } from "./config";
 import { Envelope } from "./Envelope";
 import { explain } from "./errors";
 import { change, countdown, dayTime, dollars, rate } from "./format";
-import { type AccountRecord, loadRecord, wordFor } from "./market";
+import { type AccountRecord, loadRecord } from "./market";
 import { shorten } from "./Pool";
 import { type Round, type Score, isSealed } from "./record";
 import { Arrow } from "./Ticket";
@@ -128,10 +128,10 @@ function inWords(s: Score): string {
 }
 
 function Row({ round, now }: { round: Round; now: number }) {
-  const { market: m, above, below, unopened, result } = round;
-  const line = rate(toRate(m.strike));
-  const sides = (["Weaker", "Stronger"] as const).filter((s) => (s === "Weaker" ? above : below) > 0n);
-  const ended = m.settlePrice > 0n ? `It ended at ${rate(toRate(m.settlePrice), toRate(m.strike))}.` : "";
+  const { market: m, unopened, result } = round;
+  const line = rate(strikeRate(m));
+  const places = (["above", "below"] as const).filter((p) => round[p] > 0n);
+  const ended = m.settlePrice > 0n ? `It ended at ${rate(settleRate(m), strikeRate(m))}.` : "";
   const status = {
     undecided: isSealed(round, now) ? { title: "Sealed", text: `Opens in ${countdown(m.closeAt + SEAL_MARGIN - now)}` }
       : m.outcome === "Pending" ? { title: "Undecided", text: `Settles after ${dayTime(m.settleAt + SETTLE_DELAY)}` }
@@ -142,21 +142,21 @@ function Row({ round, now }: { round: Round; now: number }) {
   }[result];
   return (
     <li className={`slip ${result}`}>
-      <Envelope state={sides.length ? "open" : "sealed"} side={sides[0]} />
+      <Envelope state={places.length ? "open" : "sealed"} place={places[0]} />
       <div>
         <h2>
           <a href={`#market-${m.id}`}>
-            USD/{m.currency}{" "}
-            {sides.length === 1 && unopened === 0n ? <><Arrow side={sides[0]} /> {wordFor(sides[0])}</> : "above or below"} {line}
+            {pairOf(m.currency)}{" "}
+            {places.length === 1 && unopened === 0n ? <><Arrow place={places[0]} /> {places[0]}</> : "above or below"} {line}
           </a>
         </h2>
         <p>{isQuick(m) && <span className="tag">Quick</span>}{dollars(round.stake)} on {dayTime(m.settleAt)}{!(m.currency in CURRENCIES) && ", not in this app"}</p>
-        {sides.length > 0 && (sides.length > 1 || unopened > 0n) && (
+        {places.length > 0 && (places.length > 1 || unopened > 0n) && (
           <p className="hint">
-            {[...sides.map((s) => `${dollars(s === "Weaker" ? above : below)} ${wordFor(s)}`), ...(unopened > 0n ? [`${dollars(unopened)} not open`] : [])].join(", ")}
+            {[...places.map((p) => `${dollars(round[p])} ${p}`), ...(unopened > 0n ? [`${dollars(unopened)} not open`] : [])].join(", ")}
           </p>
         )}
-        {unopened > 0n && result === "lost" && !sides.length && <p className="hint">The seal never opened.</p>}
+        {unopened > 0n && result === "lost" && !places.length && <p className="hint">The seal never opened.</p>}
       </div>
       <div className="slip-status"><strong>{status.title}</strong><p>{status.text}</p></div>
     </li>

@@ -1,4 +1,4 @@
-// Copies Reflector FX prices from Stellar mainnet into the testnet mirror oracle.
+// Copies Reflector's prices from Stellar mainnet into the testnet mirror oracle.
 //
 //   RELAYER_SECRET=S... node relay.mjs          # keep running, check every minute
 //   RELAYER_SECRET=S... node relay.mjs --once   # one pass, then exit

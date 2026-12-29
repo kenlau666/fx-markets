@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Market, SETTLE_DELAY, UNIT, toOraclePrice } from "@fx-markets/client";
-import { quickTimes } from "../../scripts/targets.mjs";
 import { gap, rate } from "./format.ts";
-import { type World, canSettle, crowdOf, isBusy, keeperOnTime, openMarkets, quickMarket, strangersMarkets, whyNoQuickMarket } from "./world.ts";
+import { type World, canSettle, crowdOf, isBusy, keeperOnTime, openMarkets, quickMarket, strangersMarkets } from "./world.ts";
 
 const NOW = 1_800_000_000;
 const market = (more: Partial<Market>): Market => ({
-  id: 1, currency: "BRL", strike: toOraclePrice(5.65), closeAt: NOW + 3600, settleAt: NOW + 7200, records: 6, minRecords: 6,
+  id: 1, currency: "BRL", strike: toOraclePrice(5.65, "BRL"), closeAt: NOW + 3600, settleAt: NOW + 7200, records: 6, minRecords: 6,
   outcome: "Pending", pool: 0n, bets: 2, opened: 0, stronger: 0n, weaker: 0n, settlePrice: 0n, recordsUsed: 0, settledAt: 0,
   ...more,
 });
@@ -23,7 +22,7 @@ test("a stranger's market never comes before ours, however soon it settles", () 
   const w = world([market({ id: 1 }), market({ id: 2, settleAt: NOW + 300 }), market({ id: 3, settleAt: NOW + 5000 })], [1, 3]);
   assert.deepEqual(ids(openMarkets(w, NOW)), [3, 1]);
   assert.deepEqual(ids(strangersMarkets(w, NOW)), [2]);
-  const absurd = world([market({ strike: toOraclePrice(9) }), market({ id: 2, bets: 0 })], []);
+  const absurd = world([market({ strike: toOraclePrice(9, "BRL") }), market({ id: 2, bets: 0 })], []);
   assert.deepEqual(ids(strangersMarkets(absurd, NOW)), []);
 });
 
@@ -54,25 +53,6 @@ test("a market that fell due since the app last looked isn't missing its price",
   assert.equal(canSettle(world([m], [1], { ready: new Set([1]) }), m), "yes");
 });
 
-test("the app says why there is no quick market, and only what it can tell", () => {
-  const at = (iso: string) => Date.parse(iso) / 1000;
-  const fresh = (t: number) => world([], [], { copiedAt: t - 300, loadedAt: t });
-  const why = (iso: string, w = fresh(at(iso))) => whyNoQuickMarket(w, at(iso));
-  assert.deepEqual(why("2026-12-28T12:20:00Z"), { why: "unknown" });
-  assert.deepEqual(why("2026-12-28T12:20:00Z", world([], [], { copiedAt: 0 })), { why: "late" });
-  // Shut is the reason that matters, even if the keeper is late too.
-  assert.deepEqual(why("2027-01-16T12:00:00Z", world([], [], { copiedAt: 0 })), { why: "shut", until: at("2027-01-17T22:00:00Z") });
-  assert.deepEqual(why("2026-12-31T23:50:00Z"), { why: "shut", until: at("2027-01-03T22:00:00Z") }); // New Year, then a weekend
-});
-
-test("the app and the keeper agree on when there are quick markets", () => {
-  const start = Date.parse("2026-12-20T00:00:00Z") / 1000;
-  for (let t = start; t < start + 30 * 86_400; t += 1150) {
-    const w = world([], [], { copiedAt: t, loadedAt: t });
-    assert.equal(whyNoQuickMarket(w, t).why === "shut", quickTimes(t, Infinity) === undefined, new Date(t * 1000).toISOString());
-  }
-});
-
 test("the app refreshes faster when something is about to happen", () => {
   assert.equal(isBusy(world([market({})], [1]), NOW), false);
   assert.equal(isBusy(world([quick(60)], [9]), NOW), true);
@@ -84,13 +64,15 @@ test("the app refreshes faster when something is about to happen", () => {
 test("the crowd leaves out the house, and waits for every pick", () => {
   const bet = (user: string, dollars: number, side?: "Weaker" | "Stronger") => ({ user, stake: BigInt(dollars) * UNIT, side });
   const house = [bet("H", 25, "Weaker"), bet("H", 25, "Stronger")];
-  assert.equal(crowdOf(house, "H"), null);
-  assert.equal(crowdOf([...house, bet("A", 10, "Weaker")], "H"), null); // one bettor is no crowd
-  assert.equal(crowdOf([...house, bet("A", 10), bet("B", 3, "Weaker")], "H"), null);
+  assert.equal(crowdOf(house, "BRL", "H"), null);
+  assert.equal(crowdOf([...house, bet("A", 10, "Weaker")], "BRL", "H"), null); // one bettor is no crowd
+  assert.equal(crowdOf([...house, bet("A", 10), bet("B", 3, "Weaker")], "BRL", "H"), null);
   assert.deepEqual(
-    crowdOf([...house, bet("A", 10, "Weaker"), bet("A", 5, "Weaker"), bet("B", 3, "Stronger")], "H"),
+    crowdOf([...house, bet("A", 10, "Weaker"), bet("A", 5, "Weaker"), bet("B", 3, "Stronger")], "BRL", "H"),
     { people: 2, above: 15n * UNIT, below: 3n * UNIT },
   );
+  // A stronger bitcoin ends above the line, where a stronger real ends below it.
+  assert.deepEqual(crowdOf([bet("A", 10, "Stronger"), bet("B", 3, "Weaker")], "BTC", "H"), { people: 2, above: 10n * UNIT, below: 3n * UNIT });
 });
 
 test("a price that ended beside the line doesn't read as a tie", () => {

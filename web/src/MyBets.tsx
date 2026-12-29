@@ -1,11 +1,11 @@
-import { type Bet, type Market, SETTLE_DELAY, TESTNET, VOID_AFTER, invoke, openBet, toRate, u32, u64 } from "@fx-markets/client";
+import { type Bet, type Market, SETTLE_DELAY, TESTNET, VOID_AFTER, invoke, openBet, pairOf, placeOf, settleRate, strikeRate, u32, u64 } from "@fx-markets/client";
 import type { ReactNode } from "react";
 import type { ViewProps } from "./App";
 import { type BetState, betState } from "./bet-state";
 import { FEE_BPS, MARKETS } from "./config";
 import { Envelope } from "./Envelope";
 import { countdown, dayTime, dollars, rate } from "./format";
-import { canSettle, wordFor } from "./market";
+import { canSettle } from "./market";
 import { LateNotice } from "./LateNotice";
 import { onPhone } from "./phone";
 import { rememberedPick } from "./picks";
@@ -77,6 +77,7 @@ function Slip({ bet, market: m, state, account, busy, now, act }: { bet: Bet; ma
   account: NonNullable<ViewProps["account"]>;
 }) {
   const pick = bet.pick ?? rememberedPick(bet);
+  const place = pick && placeOf(pick, m.currency);
   const button = (label: string, onClick: () => void) => (
     <button className="primary" disabled={busy} onClick={onClick}>{label}</button>
   );
@@ -85,7 +86,7 @@ function Slip({ bet, market: m, state, account, busy, now, act }: { bet: Bet; ma
   const claim = (amount: bigint) =>
     act("Collecting your money", `Collected ${dollars(amount)}.`, () =>
       invoke(TESTNET, MARKETS, account, "claim", u64(m.id), u32(bet.id)));
-  const ended = m.settlePrice > 0n ? `It ended at ${rate(toRate(m.settlePrice), toRate(m.strike))}.` : "";
+  const ended = m.settlePrice > 0n ? `It ended at ${rate(settleRate(m), strikeRate(m))}.` : "";
 
   let status: ReactNode;
   switch (state.step) {
@@ -134,10 +135,10 @@ function Slip({ bet, market: m, state, account, busy, now, act }: { bet: Bet; ma
   const won = "refund" in state && !state.refund;
   return (
     <li className={`slip ${won ? "won" : state.step}`}>
-      <Envelope state={bet.pick ? "open" : "sealed"} side={bet.pick} seed={bet.sealed} />
+      <Envelope state={bet.pick ? "open" : "sealed"} place={bet.pick && placeOf(bet.pick, m.currency)} seed={bet.sealed} />
       <div>
         <h3>
-          <a href={`#market-${m.id}`}>USD/{m.currency} {pick ? <><Arrow side={pick} /> {wordFor(pick)}</> : "above or below"} {rate(toRate(m.strike))}</a>
+          <a href={`#market-${m.id}`}>{pairOf(m.currency)} {place ? <><Arrow place={place} /> {place}</> : "above or below"} {rate(strikeRate(m))}</a>
         </h3>
         <p>{dollars(bet.stake)} on {dayTime(m.settleAt)}</p>
         {state.step === "sealed" && <p className="hint">{pick ? "Only this browser knows your pick." : "This browser doesn't know this pick. It still opens when betting closes."}</p>}

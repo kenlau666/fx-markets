@@ -1,9 +1,9 @@
 // Anyone can run this: checks every mirrored price against mainnet Reflector at
 // the same timestamp. No keys needed.
 //
-//   node verify.mjs            # last 20 periods, all currencies
+//   node verify.mjs            # last 20 periods, all currencies and coins
 //   node verify.mjs BRL NGN    # only these currencies
-import { MAINNET, TESTNET, assetScVal, fmtTime, mirrorAssets, read, u32, u64 } from "./lib.mjs";
+import { MAINNET, TESTNET, assetScVal, fmtTime, mirrorAssets, oracleFor, pairOf, rateDecimals, read, toRate, u32, u64 } from "./lib.mjs";
 
 const codes = process.argv.slice(2).length ? process.argv.slice(2) : await mirrorAssets();
 let checked = 0;
@@ -14,7 +14,7 @@ for (const code of codes) {
   const mirrored = (await read(TESTNET, TESTNET.mirror, "prices", assetScVal(code), u32(20))) ?? [];
   for (const m of mirrored) {
     const ts = Number(m.timestamp);
-    const main = await read(MAINNET, MAINNET.oracle, "price", assetScVal(code), u64(ts));
+    const main = await read(MAINNET, oracleFor(code), "price", assetScVal(code), u64(ts));
     checked++;
     if (!main) {
       missingOnMainnet++; // older than mainnet's ~24 h history
@@ -28,7 +28,7 @@ for (const code of codes) {
   const latest = mirrored[0];
   console.log(
     `${code.padEnd(4)} ${mirrored.length} records` +
-      (latest ? `, latest ${fmtTime(Number(latest.timestamp))} = ${fmtUsdPer(latest.price)}` : ""),
+      (latest ? `, latest ${fmtTime(Number(latest.timestamp))} = ${pairOf(code)} ${quoted(latest.price, code)}` : ""),
   );
 }
 
@@ -45,8 +45,7 @@ if (checked - missingOnMainnet === 0) {
 if (ageMin > 15) console.log("WARNING: the mirror is stale; start the relayer (npm run relay).");
 console.log("PASS");
 
-// 14-decimal "USD per 1 unit" -> "units per 1 USD", the way people quote FX.
-function fmtUsdPer(raw) {
-  const usdPerUnit = Number(BigInt(raw)) / 1e14;
-  return `${(1 / usdPerUnit).toFixed(4)} per USD`;
+function quoted(price, code) {
+  const rate = toRate(price, code);
+  return rate.toFixed(rateDecimals(rate));
 }

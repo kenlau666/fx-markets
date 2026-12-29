@@ -1,10 +1,9 @@
-import { type Bet, type Market, payoutOf, toRate } from "@fx-markets/client";
+import { type Bet, type Market, pairOf, payoutOf, placeOf, settleRate, strikeRate } from "@fx-markets/client";
 import { useEffect, useRef, useState } from "react";
 import { say } from "./audio";
 import { FEE_BPS, SYMBOLS } from "./config";
 import { Envelope } from "./Envelope";
 import { dollars, rate } from "./format";
-import { wordFor } from "./market";
 import { sfx } from "./sfx";
 import { ShareWin } from "./Share";
 
@@ -26,10 +25,10 @@ export function WinDialog({ bet, market: m, onClose }: { bet: Bet; market: Marke
           <span key={i} className="coin" style={coinPath(i)}>{SYMBOLS[m.currency]}</span>
         ))}
       </div>
-      <Envelope state="open" side={bet.pick} seed={bet.sealed} />
+      <Envelope state="open" place={placeOf(bet.pick!, m.currency)} seed={bet.sealed} />
       <h2 id="win-title">You won <span className="win-amount" aria-label={dollars(winnings)}>{dollars(shown)}</span></h2>
       <p>
-        USD/{m.currency} ended at {rate(toRate(m.settlePrice), toRate(m.strike))}, {wordFor(bet.pick!)} the line, as you said.
+        {pairOf(m.currency)} ended at {rate(settleRate(m), strikeRate(m))}, {placeOf(bet.pick!, m.currency)} the line, as you said.
         With your {dollars(bet.stake)} stake back, that's {dollars(amount)}, already in your account.
       </p>
       <div className="moment-actions">

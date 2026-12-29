@@ -1,6 +1,6 @@
 // What to show from everything on the chain. Nothing here touches the network.
 import {
-  type Bet, type Market, QUICK_CLOSE_BEFORE, SEAL_MARGIN, SETTLE_DELAY, type Side, isQuick, toRate,
+  type Bet, type Market, SEAL_MARGIN, SETTLE_DELAY, type Side, isQuick, sideAt, strikeRate,
 } from "@fx-markets/client";
 
 export interface Spot {
@@ -39,7 +39,7 @@ export const strangersMarkets = (w: World, now: number): Market[] =>
   [...w.markets.values()]
     .filter((m) => {
       const spot = w.spots[m.currency];
-      return isOpen(m, now) && m.bets > 0 && !w.house.has(m.id) && spot && Math.abs(toRate(m.strike) / spot.rate - 1) < 0.1;
+      return isOpen(m, now) && m.bets > 0 && !w.house.has(m.id) && spot && Math.abs(strikeRate(m) / spot.rate - 1) < 0.1;
     })
     .sort((a, b) => a.settleAt - b.settleAt);
 
@@ -73,35 +73,6 @@ export function quickMarket(w: World, now: number): Market | undefined {
     .sort((a, b) => a.closeAt - b.closeAt)[0];
 }
 
-/** The keeper opens a quick market for every ten minutes, this long or more before it closes. */
-const QUICK_EVERY = 600;
-const QUICK_LEAD = 180;
-
-/**
- * Why no quick market is on offer, as far as the app can tell:
- * - "shut": currency markets are, until about `until`.
- * - "late": the keeper is behind with prices or payouts.
- * - "unknown": the keeper is on time and could have opened one. It doesn't when no currency
- *   moves, or when its run ends too soon to finish the round, and the chain doesn't say which.
- */
-export type NoQuickMarket = { why: "shut"; until: number } | { why: "late" } | { why: "unknown" };
-
-export function whyNoQuickMarket(w: World, now: number): NoQuickMarket {
-  const next = Math.ceil((now + QUICK_LEAD + QUICK_CLOSE_BEFORE) / QUICK_EVERY) * QUICK_EVERY;
-  let until = next;
-  while (!isTradingTime(until)) until += QUICK_EVERY;
-  if (until > next) return { why: "shut", until };
-  return { why: keeperOnTime(w) ? "unknown" : "late" };
-}
-
-/** When the keeper opens markets: the same hours as in scripts/targets.mjs, which a test compares. */
-function isTradingTime(t: number): boolean {
-  const d = new Date(t * 1000);
-  const [day, hour] = [d.getUTCDay(), d.getUTCHours()];
-  const holiday = ["12-25", "01-01"].includes(d.toISOString().slice(5, 10));
-  return !holiday && day !== 6 && !(day === 0 && hour < 22) && !(day === 5 && hour >= 21);
-}
-
 /** Is something about to change that this visitor may be watching? */
 export function isBusy(w: World, now: number): boolean {
   const mine = new Set(w.mine.map((b) => b.marketId));
@@ -127,13 +98,10 @@ export function canSettle(w: World, m: Market): "yes" | "no" | "unknown" {
 }
 
 /** What people other than the house put on each side, once every pick is open. */
-export function crowdOf(bets: { user: string; stake: bigint; side?: Side }[], house: string) {
+export function crowdOf(bets: { user: string; stake: bigint; side?: Side }[], currency: string, house: string) {
   const crowd = bets.filter((b) => b.user !== house);
   const people = new Set(crowd.map((b) => b.user)).size;
   if (people < 2 || bets.some((b) => !b.side)) return null;
   const on = (side: Side) => crowd.reduce((n, b) => (b.side === side ? n + b.stake : n), 0n);
-  return { people, above: on("Weaker"), below: on("Stronger") };
+  return { people, above: on(sideAt("above", currency)), below: on(sideAt("below", currency)) };
 }
-
-/** People think in units per dollar: a stronger currency means USD/BRL ends *below* the strike. */
-export const wordFor = (side: Side) => (side === "Stronger" ? "below" : "above");

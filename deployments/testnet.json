@@ -21,9 +21,22 @@
   },
   "mirroredFrom": {
     "network": "mainnet",
-    "oracle": "CBKGPWGKSKZF52CFHMTRR23TBWTPMRDIYZ4O2P5VS65BMHYH4DXMCJZC"
+    "oracle": "CBKGPWGKSKZF52CFHMTRR23TBWTPMRDIYZ4O2P5VS65BMHYH4DXMCJZC",
+    "cryptoOracle": "CAFJZQWSED6YAWZU3GWRTOCNPPCGBN32L7QV43XX5LZLFTK6JLN34DLN"
   },
   "keeper": "GCGK2EANWXMVOCJDWMRNCCEV5KIJ4SPEXPB2WNYQ2247332KAGQOKN5A",
+  "currencies": [
+    "BRL",
+    "MXN",
+    "NGN",
+    "PHP",
+    "INR"
+  ],
+  "whenShut": [
+    "BTC",
+    "ETH",
+    "XLM"
+  ],
   "retired": {
     "markets": {
       "id": "CAGLXAPSAQHGW4HHHDMNYFJ2Y72QDYM2ASCPAGCT7LEG6ICOGQVOLOZY",

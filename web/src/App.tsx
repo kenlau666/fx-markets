@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { balanceOf, collectTestDollars, fund } from "./account";
 import { type Activity, loadActivity } from "./activity";
-import { MAINNET_ORACLE, MARKETS, MIRROR, contractUrl, txUrl } from "./config";
+import { MAINNET_ORACLES, MARKETS, MIRROR, contractUrl, mainnetUrl, txUrl } from "./config";
 import { Ticker } from "./ActivityFeed";
 import { Announcer, useLine } from "./Announcer";
 import { Board } from "./Board";
@@ -258,8 +258,8 @@ export function App() {
         <p>
           Settlement prices are Reflector's mainnet prices, copied to testnet by our relayer. Check it yourself:{" "}
           <a href={contractUrl(MARKETS)}>the markets contract</a>,{" "}
-          <a href={contractUrl(MIRROR)}>the price copy it settles on</a>, and{" "}
-          <a href={`https://stellar.expert/explorer/public/contract/${MAINNET_ORACLE}`}>the Reflector feed on mainnet it is copied from</a>.
+          <a href={contractUrl(MIRROR)}>the price copy it settles on</a>, and
+          the Reflector feeds on mainnet it is copied from, for <a href={mainnetUrl(MAINNET_ORACLES.oracle)}>currencies</a> and <a href={mainnetUrl(MAINNET_ORACLES.cryptoOracle)}>crypto</a>.
         </p>
       </footer>
 

@@ -85,7 +85,7 @@ export const existing = (own, terms, now) =>
 
 /** @param {string} currency @param {number} rate @param {{ closeAt: number, settleAt: number }} times @returns {Terms} */
 export const usualTerms = (currency, rate, { closeAt, settleAt }) => ({
-  currency, closeAt, settleAt, records: RECORDS, minRecords: MIN_RECORDS, strike: toOraclePrice(roundRate(rate)),
+  currency, closeAt, settleAt, records: RECORDS, minRecords: MIN_RECORDS, strike: toOraclePrice(roundRate(rate), currency),
 });
 
 /**
@@ -130,8 +130,8 @@ export function pickQuick(history, now) {
     const move = longer[longer.length >> 1] ?? 0;
     if (longer.length < MIN_SAMPLES || steps.filter((s) => s > 0).length < MIN_CHANGED * steps.length) continue;
     if (move < MIN_MEDIAN_MOVE || move <= best.move) continue;
-    const rate = toRate(prices[0].price);
-    best = { currency, strike: toOraclePrice(Number(rate.toFixed(rateDecimals(rate)))), move };
+    const rate = toRate(prices[0].price, currency);
+    best = { currency, strike: toOraclePrice(Number(rate.toFixed(rateDecimals(rate))), currency), move };
   }
   return best.currency ? { currency: best.currency, strike: best.strike } : undefined;
 }

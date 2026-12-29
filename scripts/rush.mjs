@@ -33,7 +33,7 @@ console.log(`${bettors} accounts ready; markets contract ${markets}`);
 let lost = 0;
 for (let round = 1; round <= rounds; round++) {
   const settleAt = Math.ceil(Date.now() / 300_000) * 300 + 7200;
-  const terms = { currency: "BRL", strike: toOraclePrice(5.65), closeAt: settleAt - 3600, settleAt, records: 1, minRecords: 1 };
+  const terms = { currency: "BRL", strike: toOraclePrice(5.65, "BRL"), closeAt: settleAt - 3600, settleAt, records: 1, minRecords: 1 };
   const id = Number((await invoke(TESTNET, markets, issuer, "create_market", marketParams(terms))).value);
 
   const started = Date.now();

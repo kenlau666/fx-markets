@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { Address, Keypair, Operation, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import {
-  INCLUSION_FEE, MAINNET, RESOLUTION, TESTNET, UNIT, assetScVal, i128, rpcServer, sendAndWait, submit, u32,
+  INCLUSION_FEE, RESOLUTION, TESTNET, UNIT, assetScVal, i128, oracleFor, rpcServer, sendAndWait, submit, u32,
 } from "./lib.mjs";
 
 const server = rpcServer(TESTNET);
@@ -42,7 +42,7 @@ export function deployMirror(admin, wasmHash, currencies) {
     u32(14),
     u32(RESOLUTION),
     xdr.ScVal.scvVec(currencies.map(assetScVal)),
-    xdr.ScVal.scvString(`Reflector FX on Stellar mainnet (${MAINNET.oracle})`),
+    xdr.ScVal.scvString(`Reflector on Stellar mainnet (${[...new Set(currencies.map(oracleFor))].join(", ")})`),
   ]);
 }
 

@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { OPEN_WINDOW, SETTLE_DELAY, UNIT, VOID_AFTER, isQuick, toOraclePrice, toRate } from "@fx-markets/client";
 import {
   betsToPay, existing, existingQuick, houseSides, isLive, nextPassIn, ownMarkets, periodsToSettle, pickQuick, picksDue, quickTerms, settleDue,
   usualTerms,
 } from "./keeper.mjs";
-import { missingPrices } from "./lib.mjs";
+import { canWrite, missingPrices } from "./lib.mjs";
 
 const S = 1_800_000_000; // a settlement time, on an oracle period
 /** @returns {any} */
 const market = (more = {}) => ({
-  id: 1, currency: "BRL", strike: toOraclePrice(5.65), closeAt: S - 3600, settleAt: S, records: 6, minRecords: 6,
+  id: 1, currency: "BRL", strike: toOraclePrice(5.65, "BRL"), closeAt: S - 3600, settleAt: S, records: 6, minRecords: 6,
   outcome: "Pending", pool: 50n * UNIT, bets: 2, opened: 0, stronger: 0n, weaker: 0n, settlePrice: 0n, settledAt: 0,
   ...more,
 });
@@ -87,7 +88,7 @@ test("new markets need every price in the window", () => {
 test("the keeper never backs a stranger's market, even one with the usual terms", () => {
   const terms = usualTerms("BRL", 5.65, { closeAt: S - 3600, settleAt: S });
   const same = market({ ...terms, id: 5 });
-  const skewed = market({ ...terms, id: 6, strike: toOraclePrice(5.67) }); // 0.35% away: nearly decided
+  const skewed = market({ ...terms, id: 6, strike: toOraclePrice(5.67, "BRL") }); // 0.35% away: nearly decided
   assert.deepEqual(ownMarkets([same, skewed], [], house()), []);
   const mine = market({ ...terms, id: 7 });
   assert.deepEqual(ownMarkets([same, skewed, mine], [], house(7)), [mine]);
@@ -118,8 +119,8 @@ test("the next pass is a minute away, or sooner when something falls due", () =>
 });
 
 /** Prices for the last periods, newest first, from rates given oldest first. @param {number[]} rates */
-const prices = (rates, newest = S) =>
-  rates.map((r, i) => ({ price: toOraclePrice(r), timestamp: newest - (rates.length - 1 - i) * 300 })).reverse();
+const prices = (rates, newest = S, code = "BRL") =>
+  rates.map((r, i) => ({ price: toOraclePrice(r, code), timestamp: newest - (rates.length - 1 - i) * 300 })).reverse();
 const wobble = (/** @type {number} */ rate, /** @type {number} */ size) =>
   prices(Array.from({ length: 19 }, (_, i) => rate * (1 + size * Math.sin(i))));
 
@@ -127,8 +128,8 @@ test("a quick market uses the currency that has moved most, at its latest rate",
   const history = { BRL: wobble(5.65, 0.0002), MXN: wobble(19.9, 0.0006), INR: wobble(93, 0.0003) };
   const pick = pickQuick(history, S + 200);
   assert.equal(pick?.currency, "MXN");
-  const latest = toRate(history.MXN[0].price);
-  assert.ok(Math.abs(toRate(pick.strike) - latest) <= 0.0005001); // rounded to 19.890
+  const latest = toRate(history.MXN[0].price, "MXN");
+  assert.ok(Math.abs(toRate(pick.strike, "MXN") - latest) <= 0.0005001); // rounded to 19.890
 });
 
 test("a currency that stands still, or whose price is old, is never picked", () => {
@@ -141,6 +142,19 @@ test("a currency that stands still, or whose price is old, is never picked", () 
   assert.equal(pickQuick({ BRL: wobble(5.65, 0.001) }, S + 600)?.currency, "BRL");
 });
 
+test("a coin's line is a round number of dollars near its latest price", () => {
+  const coin = pickQuick({ BTC: prices(Array.from({ length: 19 }, (_, i) => 48_600 + 40 * Math.sin(i)), S, "BTC") }, S);
+  assert.ok(Math.abs(toRate(coin.strike, "BTC") - (48_600 + 40 * Math.sin(18))) < 0.051);
+});
+
+test("a period is written once both oracles have it, or one has kept the other waiting too long", () => {
+  assert.equal(canWrite(S, [S, S + 300], S + 40), true);
+  assert.equal(canWrite(S, [S, S - 300], S + 40), false);
+  assert.equal(canWrite(S, [S, S - 300], S + 239), false);
+  assert.equal(canWrite(S, [S, S - 300], S + 240), true);
+  assert.ok(240 < SETTLE_DELAY); // in time for the markets that settle on it
+});
+
 test("in quiet hours a small move is enough, but a price that rarely changes still isn't", () => {
   const quiet = wobble(19.9, 0.00003); // moves of about 0.003%, as on Christmas Eve
   const jumpy = prices(Array.from({ length: 19 }, (_, i) => 5.65 + 0.01 * (i >> 1))); // changes every other period
@@ -151,7 +165,7 @@ test("in quiet hours a small move is enough, but a price that rarely changes sti
 });
 
 test("the keeper only takes up a quick market of its own", () => {
-  const terms = quickTerms({ currency: "MXN", strike: toOraclePrice(19.9) }, { closeAt: S - 120, settleAt: S });
+  const terms = quickTerms({ currency: "MXN", strike: toOraclePrice(19.9, "MXN") }, { closeAt: S - 120, settleAt: S });
   const m = market({ ...terms, id: 9 });
   assert.equal(isQuick(m), true);
   assert.equal(isQuick(market()), false);
@@ -178,4 +192,11 @@ test("prices that are missing from a period are asked for by name", () => {
     { ts: S, code: "MXN" }, { ts: S - 600, code: "BRL" }, { ts: S - 600, code: "MXN" },
   ]);
   assert.deepEqual(missingPrices(new Map(), [S - 600], S - 600, ["BRL"]), []); // too late to add it
+});
+
+test("the keeper starts, and asks for its keys", () => {
+  const { RELAYER_SECRET, KEEPER_SECRET, ...env } = process.env;
+  const { status, stderr } = spawnSync(process.execPath, ["keep.mjs"], { cwd: import.meta.dirname, env, encoding: "utf8" });
+  assert.equal(status, 1);
+  assert.match(stderr, /RELAYER_SECRET/);
 });

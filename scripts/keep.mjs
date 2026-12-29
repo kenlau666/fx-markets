@@ -4,34 +4,35 @@
 //   RELAYER_SECRET=S... KEEPER_SECRET=S... node keep.mjs --loop   # pass after pass, for KEEP_MINUTES
 //
 // Each pass:
-// 1. Copies new mainnet Reflector prices to the mirror (relayer key).
+// 1. Copies new mainnet Reflector prices to the mirror (relayer key). Coins' prices only while
+//    they are needed: see 5.
 // 2. Settles every market that is due.
 // 3. Opens every sealed pick in markets where betting has closed.
 // 4. Pays every bet that is owed money, so winners don't have to come back.
 // 5. Opens new markets on five currencies and puts the same house stake on both sides,
 //    so there is always something to win. In a loop it also keeps a quick market open,
-//    where a visitor can see a bet through to the payout; one pass alone couldn't.
+//    where a visitor can see a bet through to the payout; one pass alone couldn't. While
+//    currency markets are shut, that one is on bitcoin, ether or lumens.
 //
 // Steps 3 and 4 are open to anyone, and so is 2 once the price is mirrored; this just makes
 // sure someone does them. The keeper has no special rights in the contract, and can't read
 // a pick before betting closes either. What to do when is decided in keeper.mjs. Every step
 // is safe to repeat, so whatever one pass fails to do, the next one does.
 import { readFileSync } from "node:fs";
-import { Keypair, hash } from "@stellar/stellar-sdk";
+import { Keypair, hash, xdr } from "@stellar/stellar-sdk";
 import {
-  RECENT_MARKETS, TESTNET, UNIT, address, assetScVal, claimsOpen, fmtTime, invoke, isQuick, loadBets, loadMarkets,
-  marketParams, openBet, placeBet, rateDecimals, read, relayOnce, toRate, u32, u64,
+  RECENT_MARKETS, TESTNET, UNIT, address, assetScVal, claimsOpen, fmtTime, invoke, isCrypto, isQuick, loadBets, loadMarkets,
+  marketParams, mirrorAssets, openBet, pairOf, placeBet, rateDecimals, read, relayOnce, strikeRate, toRate, u32, u64,
 } from "./lib.mjs";
 import {
   betsToPay, existing, existingQuick, houseSides, isLive, nextPassIn, ownMarkets, periodsToSettle, pickQuick, picksDue, quickTerms, settleDue,
   usualTerms,
 } from "./keeper.mjs";
-import { marketTimes, quickTimes } from "./targets.mjs";
+import { coinsNeeded, marketTimes, quickAssets, quickTimes } from "./targets.mjs";
 
-const { markets: MARKETS, token: TOKEN, feeBps: FEE_BPS } = JSON.parse(
+const { markets: MARKETS, currencies: CURRENCIES, whenShut: COINS, token: TOKEN, feeBps: FEE_BPS } = JSON.parse(
   readFileSync(new URL("../deployments/testnet.json", import.meta.url), "utf8"),
 );
-const CURRENCIES = ["BRL", "MXN", "NGN", "PHP", "INR"];
 const HOUSE_STAKE = 25n * UNIT; // on each side
 const QUICK_STAKE = 10n * UNIT;
 const RESERVE = 5000n * UNIT; // kept for the longer markets
@@ -89,7 +90,7 @@ async function pass() {
   failures = 0;
   unfinished = false;
   await refresh();
-  await attempt("relay", () => relayOnce({ keypair: relayer, periods: periodsToSettle(markets, now()) }));
+  await attempt("relay", relay);
   const mirrorAt = Number(await read(TESTNET, TESTNET.mirror, "last_timestamp"));
   await settle(mirrorAt);
   await openPicks();
@@ -103,6 +104,23 @@ async function pass() {
 }
 
 // ---------- steps ----------
+
+/** Copy prices to the mirror: the currencies', and the coins' while they are needed. */
+async function relay() {
+  const coins = coinsNeeded(now(), markets.some((m) => isCrypto(m.currency) && m.outcome === "Pending")) ? COINS : [];
+  if (coins.length) await attempt("add coins to the mirror", () => addToMirror(coins));
+  const known = await mirrorAssets();
+  await relayOnce({ keypair: relayer, codes: [...CURRENCIES, ...coins].filter((c) => known.includes(c)), periods: periodsToSettle(markets, now()) });
+}
+
+/** The mirror takes prices only for the assets on its list. This adds what is missing, once and for good. */
+async function addToMirror(codes) {
+  const known = await mirrorAssets();
+  const missing = codes.filter((c) => !known.includes(c));
+  if (!missing.length) return;
+  await invoke(TESTNET, TESTNET.mirror, relayer, "add_assets", xdr.ScVal.scvVec(missing.map(assetScVal)));
+  console.log(`the mirror now takes prices for ${missing.join(", ")}`);
+}
 
 /** Load the markets there is still something to do on. */
 async function refresh() {
@@ -175,7 +193,7 @@ async function stock() {
       const spot = await read(TESTNET, TESTNET.mirror, "lastprice", assetScVal(currency));
       if (!spot || now() - Number(spot.timestamp) > STALE) return;
       for (const times of marketTimes(now())) {
-        const terms = usualTerms(currency, toRate(spot.price), times);
+        const terms = usualTerms(currency, toRate(spot.price, currency), times);
         const found = existing(own, terms, now());
         const market = found ?? await create(terms);
         await addHouseBets(market, houseBets(market), HOUSE_STAKE);
@@ -192,7 +210,7 @@ async function stockQuick(own, houseBets) {
   if (!market) {
     const balance = await read(TESTNET, TOKEN.contract, "balance", address(keeper.publicKey()));
     if (balance < RESERVE) throw new Error("not enough house money");
-    const history = await Promise.all(CURRENCIES.map(async (c) => {
+    const history = await Promise.all(quickAssets(times.settleAt, CURRENCIES, COINS).map(async (c) => {
       const prices = (await read(TESTNET, TESTNET.mirror, "prices", assetScVal(c), u32(HISTORY))) ?? [];
       return [c, prices.map((p) => ({ price: BigInt(p.price), timestamp: Number(p.timestamp) }))];
     }));
@@ -205,8 +223,8 @@ async function stockQuick(own, houseBets) {
 
 async function create(terms) {
   const { value } = await invoke(TESTNET, MARKETS, keeper, "create_market", marketParams(terms));
-  const rate = toRate(terms.strike);
-  console.log(`new ${isQuick(terms) ? "quick " : ""}market #${value}: USD/${terms.currency} ${rate.toFixed(rateDecimals(rate))} at ${fmtTime(terms.settleAt)}`);
+  const rate = strikeRate(terms);
+  console.log(`new ${isQuick(terms) ? "quick " : ""}market #${value}: ${pairOf(terms.currency)} ${rate.toFixed(rateDecimals(rate))} at ${fmtTime(terms.settleAt)}`);
   const market = { ...terms, id: Number(value) };
   created.push(market);
   return market;

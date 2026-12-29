@@ -60,6 +60,14 @@ npm run verify
 
 The mirror's read functions match Reflector v7 (`lastprice`, `price`, `prices`, `decimals`, `resolution`, `assets`, `last_timestamp`), so the markets contract points at the real Reflector oracle on mainnet without code changes.
 
+## Coins, while currency markets are shut
+
+Currencies don't trade at weekends, on Christmas Day or on New Year's Day. A quick market that settles then is on bitcoin, ether or lumens, whichever has moved most in the last hour and a half. There are no longer markets on coins, and none on weekdays.
+
+- **When:** from Friday 21:00 to Sunday 22:00 UTC, and all of 25 December and 1 January. The settlement time decides, so the last round on a currency that week settles at 20:50 on Friday.
+- **Prices:** Reflector's crypto oracle on mainnet, copied like the currencies. The keeper starts two and a half hours early, to see how much each coin moves, and stops when the last round is settled.
+- **Above and below:** a coin is quoted in dollars, and a currency per dollar. So a stronger coin ends above its line, and a stronger currency below. The contract only compares prices, so the same one takes both.
+
 ## Who keeps it running
 
 A GitHub Actions job, [`keep.yml`](../.github/workflows/keep.yml), copies prices, opens sealed picks, settles markets, pays winners and opens new markets. It makes a pass about once a minute for most of the six hours a job may last, and then starts the next run. If that fails, GitHub's schedule starts one.

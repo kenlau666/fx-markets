@@ -39,7 +39,7 @@ To bet in the app:
 
 "My bets" follows each bet from sealed to paid. You don't have to come back or sign again to be paid.
 
-**Short of time?** A **quick market** goes from bet to payout in about 16 to 26 minutes. One settles every ten minutes while currency markets are open, but not when no currency is moving, or for up to half an hour while our keeper hands over to its next run (every six hours or so). When there is none, the app says so.
+**Short of time?** A **quick market** goes from bet to payout in about 16 to 26 minutes. One settles every ten minutes, on a currency, or on bitcoin, ether or lumens while currency markets are shut (weekends, Christmas Day and New Year's Day). There is none when no price is moving, or for up to half an hour while our keeper hands over to its next run (every six hours or so). When there is none, the app says so.
 
 For the contracts you need Rust and the stellar CLI 30+: `cargo test` and `stellar contract build`.
 
@@ -121,7 +121,7 @@ This helps, but doesn't solve it. We replayed our rules on mainnet prices from 2
 | TUSD (test USD, 7 decimals) | [`CDTE7HZGL4X4AK45CBW3QI4JTHMFTL7G6PMSIJWS37LY4MVWBJJ7XCH5`](https://stellar.expert/explorer/testnet/contract/CDTE7HZGL4X4AK45CBW3QI4JTHMFTL7G6PMSIJWS37LY4MVWBJJ7XCH5), issued by `GC5LVFOF…FBY4` |
 | Mirror oracle | [`CAHAQWNV6FOY6HPNZODX6246HVUNOWJEMBDTMCMCNRAIHZX2PXULPCRR`](https://stellar.expert/explorer/testnet/contract/CAHAQWNV6FOY6HPNZODX6246HVUNOWJEMBDTMCMCNRAIHZX2PXULPCRR) |
 | Test-dollar faucet | [`CC5UKZLCZ2GU2UX73ZN53WXBY6LE4VVB6B6FWZILPGUJQ4COAJIZO4CB`](https://stellar.expert/explorer/testnet/contract/CC5UKZLCZ2GU2UX73ZN53WXBY6LE4VVB6B6FWZILPGUJQ4COAJIZO4CB): 1,000 TUSD per account per day |
-| Mirrored source | Reflector FX oracle on mainnet, `CBKGPWGKSKZF52CFHMTRR23TBWTPMRDIYZ4O2P5VS65BMHYH4DXMCJZC` |
+| Mirrored source | Reflector FX oracle on mainnet, `CBKGPWGKSKZF52CFHMTRR23TBWTPMRDIYZ4O2P5VS65BMHYH4DXMCJZC`, and for coins its crypto oracle, `CAFJZQWSED6YAWZU3GWRTOCNPPCGBN32L7QV43XX5LZLFTK6JLN34DLN` |
 
 All IDs are also in [`deployments/testnet.json`](deployments/testnet.json).
 

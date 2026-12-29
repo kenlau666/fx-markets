@@ -14,19 +14,20 @@
 // 7. waits for settlement on a real price (about 15 minutes in all), pays the winners
 //    without their help, and checks every balance to the last unit.
 //
-// Set CURRENCY=MXN (or NGN, INR, ...) to use another currency.
+// Set CURRENCY=MXN (or NGN, INR, BTC, ...) to use another currency or coin.
 import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { Address, Asset as ClassicAsset, Keypair, Operation, xdr } from "@stellar/stellar-sdk";
 import {
   MAINNET, RESOLUTION, SEAL_MARGIN, SETTLE_DELAY, TESTNET, UNIT,
   assetScVal, drandKey, fmtTime, invoke, loadMarketBets, loadMarkets, marketParams, openBet,
-  payoutOf, placeBet, read, relayOnce, sealRound, submit, u32, u64,
+  oracleFor, pairOf, payoutOf, placeBet, rateDecimals, read, relayOnce, sealRound, submit, toRate, u32, u64,
 } from "./lib.mjs";
 import { deployMarkets, deployMirror, fund, onboard, short } from "./testbed.mjs";
 
 const dep = JSON.parse(readFileSync(new URL("../deployments/testnet.json", import.meta.url), "utf8"));
 const CURRENCY = process.env.CURRENCY ?? "BRL";
+const PAIR = pairOf(CURRENCY);
 const FEE_BPS = 200;
 const START = 100n * UNIT; // what each player begins with
 const tty = process.stdout.isTTY;
@@ -43,7 +44,7 @@ try {
 }
 
 async function main() {
-  console.log(bold(`\nA private currency market on Stellar: a live demo on testnet (USD/${CURRENCY})\n`));
+  console.log(bold(`\nA private currency market on Stellar: a live demo on testnet (${PAIR})\n`));
 
   step("1. Six throwaway accounts from Friendbot");
   const [issuer, stranger, feeTo, ...keys] = Array.from({ length: 6 }, () => Keypair.random());
@@ -75,7 +76,7 @@ async function main() {
   say(`mirror oracle    ${mirror}`);
   say(`markets contract ${markets} ${dim("(same WASM as the shared deployment)")}`);
 
-  step(`3. Today's USD/${CURRENCY} rate, from Reflector on Stellar mainnet`);
+  step(`3. Today's ${PAIR} rate, from Reflector on Stellar mainnet`);
   const now0 = (Date.now() / 1000) | 0;
   const relay = (since) => relayOnce({
     mirror, keypair: stranger, codes: [CURRENCY], since, records: 6,
@@ -91,7 +92,7 @@ async function main() {
       await sleep(30_000);
     }
   }
-  say(`1 USD = ${rate(spot.price)} ${CURRENCY} at ${fmtTime(Number(spot.timestamp))}, copied to the mirror`);
+  say(`${PAIR} is ${rate(spot.price)} at ${fmtTime(Number(spot.timestamp))}, copied to the mirror`);
 
   step("4. One market, three hidden picks");
   const closeAt = ((Date.now() / 1000) | 0) + 100;
@@ -104,7 +105,7 @@ async function main() {
   }));
   const id = Number(created.value);
   note("create_market", created.hash);
-  say(`will USD/${CURRENCY} be below or above ${rate(strike)} at ${fmtTime(settleAt)}?`);
+  say(`will ${PAIR} be below or above ${rate(strike)} at ${fmtTime(settleAt)}?`);
   await Promise.all(players.map(async (p) => {
     const bet = await placeBet(markets, p.key, { id, closeAt }, p.side, p.stake);
     note(`bet_${p.name}`, bet.hash);
@@ -141,7 +142,7 @@ async function main() {
     await relay(settleAt - RESOLUTION);
     const left = Math.max(0, Math.ceil((settleFrom - Date.now() / 1000) / 60));
     const last = await read(TESTNET, mirror, "lastprice", assetScVal(CURRENCY));
-    say(dim(`${left ? `~${left} min left` : "waiting for the mainnet price"}; latest USD/${CURRENCY} ${rate(last.price)} at ${fmtTime(Number(last.timestamp))}`));
+    say(dim(`${left ? `~${left} min left` : "waiting for the mainnet price"}; latest ${PAIR} ${rate(last.price)} at ${fmtTime(Number(last.timestamp))}`));
     await sleep(60_000);
   }
 
@@ -149,8 +150,8 @@ async function main() {
   const settled = await retry(() => invoke(TESTNET, markets, stranger, "settle", u64(id)), "settle");
   note("settle", settled.hash);
   const [m] = await loadMarkets(markets, [id]);
-  say(`USD/${CURRENCY} was ${rate(m.settlePrice)} against ${rate(strike)}: ${bold(m.outcome === "Void" ? "a tie, so everyone is refunded" : `the currency is ${m.outcome.toLowerCase()}`)}`);
-  const mainnetPrice = await read(MAINNET, MAINNET.oracle, "price", assetScVal(CURRENCY), u64(settleAt));
+  say(`${PAIR} was ${rate(m.settlePrice)} against ${rate(strike)}: ${bold(m.outcome === "Void" ? "a tie, so everyone is refunded" : `${CURRENCY} is ${m.outcome.toLowerCase()}`)}`);
+  const mainnetPrice = await read(MAINNET, oracleFor(CURRENCY), "price", assetScVal(CURRENCY), u64(settleAt));
   if (!mainnetPrice || BigInt(mainnetPrice.price) !== m.settlePrice) {
     throw new Error("the mirrored settlement price does not match mainnet Reflector");
   }
@@ -228,9 +229,10 @@ function say(s) {
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
-/** Oracle price (USD per unit, 14 decimals) as "units per USD". */
-function rate(usdPerUnit) {
-  return (1e14 / Number(usdPerUnit)).toFixed(4);
+/** An oracle price as people quote it. */
+function rate(price) {
+  const r = toRate(price, CURRENCY);
+  return r.toFixed(rateDecimals(r));
 }
 function tusdFmt(n) {
   return (Number(n) / 1e7).toFixed(2);

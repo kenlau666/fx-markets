@@ -1,4 +1,4 @@
-import type { Side } from "@fx-markets/client";
+import type { Place } from "@fx-markets/client";
 import { useId } from "react";
 
 interface Props {
@@ -7,7 +7,8 @@ interface Props {
    * open: seal broken, pick out; `delay` staggers the breaking.
    */
   state: "sealed" | "sealing" | "open";
-  side?: Side;
+  /** Where the pick inside says the price ends. */
+  place?: Place;
   /** The wax takes its shape from these bytes: for a real bet, its ciphertext on the chain. */
   seed?: Uint8Array;
   delay?: number;
@@ -17,7 +18,7 @@ const UP = "0,-10 11,8 -11,8";
 const DOWN = "0,10 11,-8 -11,-8";
 
 /** A pick in an envelope, shut with wax until betting closes. */
-export function Envelope({ state, side, seed, delay = 0 }: Props) {
+export function Envelope({ state, place, seed, delay = 0 }: Props) {
   const id = useId();
   const wax = waxPath(seed ?? DEFAULT_SEED, 21);
   return (
@@ -32,10 +33,10 @@ export function Envelope({ state, side, seed, delay = 0 }: Props) {
         <path className="env-inside" d="M1 48L80 2L159 48Z" />
         <path d="M1 48L80 2L159 48Z" fill="url(#tint)" />
       </g>
-      {side && (
-        <g className={`env-slip ${side}`}>
+      {place && (
+        <g className={`env-slip ${place}`}>
           <rect x="22" y="54" width="116" height="70" rx="3" />
-          <polygon points={side === "Weaker" ? UP : DOWN} transform="translate(80 78) scale(1.5)" />
+          <polygon points={place === "above" ? UP : DOWN} transform="translate(80 78) scale(1.5)" />
         </g>
       )}
       <path className="env-front" d="M1 48L80 102L159 48V133a3 3 0 0 1-3 3H4a3 3 0 0 1-3-3Z" />

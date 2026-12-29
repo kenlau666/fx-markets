@@ -14,6 +14,11 @@ test("a win is put in words, less the fee", () => {
   assert.match(winInWords(m, { stake: usd(10), pick: "Weaker" }, 200)!, /^I called USD\/BRL above 5\.65 on fx-markets and won \$19\.60 in test money\./);
 });
 
+test("a coin that got stronger is above the line", () => {
+  const coin: Market = { ...m, currency: "BTC", strike: 4_860_000_000_000_000_000n, outcome: "Stronger" };
+  assert.match(winInWords(coin, { stake: usd(20), pick: "Stronger" }, 200)!, /^I called BTC\/USD above 48,600 on fx-markets/);
+});
+
 test("nothing is said of a pick that is sealed, lost, refunded or undecided", () => {
   assert.equal(winInWords(m, { stake: usd(10) }, 200), null);
   assert.equal(winInWords(m, { stake: usd(10), pick: "Stronger" }, 200), null);

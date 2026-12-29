@@ -1,4 +1,4 @@
-import { type Bet, type Market, SEAL_MARGIN, payoutOf, toRate } from "@fx-markets/client";
+import { type Bet, type Market, SEAL_MARGIN, pairOf, payoutOf, placeOf, settleRate, strikeRate } from "@fx-markets/client";
 import { useEffect, useRef } from "react";
 import { announce } from "./Announcer";
 import { say } from "./audio";
@@ -38,18 +38,19 @@ export function useMoments(m: Market, now: number, mine: Bet[]) {
     if (m.outcome === before.current.outcome) return;
     before.current.outcome = m.outcome;
     if (m.outcome === "Pending") return;
-    const price = m.settlePrice > 0n ? `USD/${m.currency} ended at ${rate(toRate(m.settlePrice), toRate(m.strike))}` : "No price came";
+    const price = m.settlePrice > 0n ? `${pairOf(m.currency)} ended at ${rate(settleRate(m), strikeRate(m))}` : "No price came";
     if (m.outcome === "Void") {
       announce("Stakes go back", { sub: price });
       sfx.settled();
       return;
     }
-    const text = m.outcome === "Weaker" ? "Above wins" : "Below wins";
+    const place = placeOf(m.outcome, m.currency);
+    const text = place === "above" ? "Above wins" : "Below wins";
     // What your picks here get, if this browser or the chain knows them all.
     const picks = mine.filter((b) => b.pick);
     const lost = picks.length > 0 && picks.length === mine.length && picks.every((b) => payoutOf(m, b, FEE_BPS) === 0n);
     const stakes = picks.reduce((n, b) => n + b.stake, 0n);
-    announce(text, { sub: lost ? `${price}. You lost ${dollars(stakes)}` : price, tone: m.outcome });
+    announce(text, { sub: lost ? `${price}. You lost ${dollars(stakes)}` : price, tone: place });
     say(`${text}!`);
     sfx.settled();
     if (lost) setTimeout(sfx.lose, 900);

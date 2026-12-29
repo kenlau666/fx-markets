@@ -28,6 +28,8 @@ export const MAINNET = {
   passphrase: "Public Global Stellar Network ; September 2015",
   // Reflector FX oracle on mainnet (base USD, 14 decimals, 300 s resolution).
   oracle: env.MAINNET_ORACLE ?? "CBKGPWGKSKZF52CFHMTRR23TBWTPMRDIYZ4O2P5VS65BMHYH4DXMCJZC",
+  // Reflector's oracle of crypto prices on exchanges, with the same base, decimals and resolution.
+  cryptoOracle: env.MAINNET_CRYPTO_ORACLE ?? "CAFJZQWSED6YAWZU3GWRTOCNPPCGBN32L7QV43XX5LZLFTK6JLN34DLN",
 };
 
 export const TESTNET = {

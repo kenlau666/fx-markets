@@ -1,7 +1,7 @@
 // Reading mainnet Reflector and writing the testnet mirror. Everything shared with
 // the web app lives in ../client and is re-exported here.
 import { xdr } from "@stellar/stellar-sdk";
-import { MAINNET, RESOLUTION, TESTNET, assetScVal, fmtTime, i128, invoke, read, u32, u64 } from "@fx-markets/client";
+import { MAINNET, RESOLUTION, TESTNET, assetScVal, fmtTime, i128, invoke, oracleFor, read, u32, u64 } from "@fx-markets/client";
 
 export * from "@fx-markets/client";
 
@@ -18,7 +18,7 @@ export async function mirrorAssets(mirror = TESTNET.mirror) {
 
 /** Last N mainnet Reflector records for one asset, newest first ([] if none). */
 export async function mainnetPrices(code, records) {
-  const out = await read(MAINNET, MAINNET.oracle, "prices", assetScVal(code), u32(records));
+  const out = await read(MAINNET, oracleFor(code), "prices", assetScVal(code), u32(records));
   return (out ?? []).map((p) => ({ price: BigInt(p.price), timestamp: Number(p.timestamp) }));
 }
 
@@ -30,6 +30,17 @@ export function missingPrices(byTs, periods, last, codes) {
   const wanted = new Set([...byTs.keys(), ...periods.filter((ts) => ts > last)]);
   return [...wanted].flatMap((ts) => codes.filter((c) => !byTs.get(ts)?.has(c)).map((code) => ({ ts, code })));
 }
+
+/** A period waits this long for an oracle that hasn't posted it yet. Markets settle after ten minutes. */
+const PATIENCE = 4 * 60;
+
+/**
+ * Can this period be written now? Currencies and crypto come from two oracles, which don't
+ * post at the same moment, and a price that is left out can't be added later. So wait until
+ * each has got there, but not for long: if one is down, the other's markets should settle.
+ * @param {number} ts @param {number[]} latest Each oracle's latest period. @param {number} now
+ */
+export const canWrite = (ts, latest, now) => now >= ts + PATIENCE || latest.every((l) => l >= ts);
 
 /**
  * One relay pass: copy every mainnet Reflector period newer than the mirror's
@@ -52,6 +63,10 @@ export async function relayOnce({
   const last = Math.max(Number(lastRaw), since - 1);
   if (Date.now() / 1000 < last + RESOLUTION) return 0; // no newer period can exist yet
 
+  // Asked first, so that whatever they say is there, the reads below find.
+  const oracles = [...new Set(allCodes.map(oracleFor))];
+  const latest = await Promise.all(oracles.map((o) => read(MAINNET, o, "last_timestamp").then(Number)));
+
   // timestamp -> Map(code -> price)
   const byTs = new Map();
   const results = await Promise.all(allCodes.map((c) => mainnetPrices(c, records)));
@@ -66,13 +81,13 @@ export async function relayOnce({
   // Ask for what is still missing by name: older periods, and currencies that were read just
   // before a new period came out. What mainnet doesn't have now, it never will.
   for (const { ts, code } of missingPrices(byTs, periods, last, allCodes)) {
-    const p = await read(MAINNET, MAINNET.oracle, "price", assetScVal(code), u64(ts));
+    const p = await read(MAINNET, oracleFor(code), "price", assetScVal(code), u64(ts));
     if (!p || Number(p.timestamp) !== ts) continue;
     if (!byTs.has(ts)) byTs.set(ts, new Map());
     byTs.get(ts).set(code, BigInt(p.price));
   }
 
-  const pending = [...byTs.keys()].sort((a, b) => a - b);
+  const pending = [...byTs.keys()].filter((ts) => canWrite(ts, latest, Date.now() / 1000)).sort((a, b) => a - b);
   for (const ts of pending) {
     const prices = byTs.get(ts);
     const assets = [...prices.keys()];

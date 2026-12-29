@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { marketTimes, quickTimes } from "./targets.mjs";
+import { coinsNeeded, currenciesTrade, marketTimes, quickAssets, quickTimes } from "./targets.mjs";
 
 const at = (iso) => Date.parse(iso) / 1000;
 const times = (iso) => marketTimes(at(iso)).map((t) => new Date(t.settleAt * 1000).toISOString().slice(0, 13));
@@ -40,8 +40,42 @@ test("there is always a quick market with three minutes or more to bet", () => {
   }
 });
 
-test("no quick market over a weekend, or one the keeper couldn't finish", () => {
-  assert.equal(quickTimes(at("2027-01-16T12:00:00Z"), Infinity), undefined);
+/** What a quick market may be on, if it opens at this time. */
+const quickOn = (/** @type {string} */ iso) => quickAssets(quickTimes(at(iso), Infinity).settleAt, ["BRL"], ["BTC"])[0];
+
+test("quick markets are on coins only while currency markets are shut", () => {
+  assert.equal(quickOn("2027-01-12T12:00:00Z"), "BRL"); // a Tuesday
+  assert.equal(quickOn("2027-01-16T12:00:00Z"), "BTC"); // a Saturday
+  assert.equal(quickOn("2026-12-25T12:00:00Z"), "BTC");
+  assert.equal(quickOn("2027-01-01T12:00:00Z"), "BTC");
+  // Friday evening and Sunday evening: it is the settlement time that counts.
+  assert.equal(quickOn("2027-01-15T20:44:00Z"), "BRL"); // settles at 20:50
+  assert.equal(quickOn("2027-01-15T20:46:00Z"), "BTC"); // settles at 21:00
+  assert.equal(quickOn("2027-01-17T21:44:00Z"), "BTC"); // settles at 21:50
+  assert.equal(quickOn("2027-01-17T21:46:00Z"), "BRL"); // settles at 22:00
+  // New Year's Eve and the night after New Year's Day, which is a Friday, so a weekend follows.
+  assert.equal(quickOn("2026-12-31T23:44:00Z"), "BRL");
+  assert.equal(quickOn("2026-12-31T23:46:00Z"), "BTC");
+  assert.equal(quickOn("2027-01-02T00:30:00Z"), "BTC");
+});
+
+test("coins never get a longer market, and currencies none while they are shut", () => {
+  for (let t = at("2026-12-20T00:00:00Z"), i = 0; i < 24 * 30; i++, t += 3600) assert.ok(marketTimes(t).every((m) => currenciesTrade(m.settleAt)));
+});
+
+test("a coin's prices are there well before the first round on it, and until the last is settled", () => {
+  assert.equal(coinsNeeded(at("2027-01-12T12:00:00Z"), false), false); // a weekday needs no second oracle
+  assert.equal(coinsNeeded(at("2027-01-12T12:00:00Z"), true), true);
+  const start = at("2026-12-20T00:00:00Z");
+  for (let t = start; t < start + 30 * 86_400; t += 300) {
+    const { settleAt } = quickTimes(t, Infinity);
+    if (currenciesTrade(settleAt)) continue;
+    // The keeper looks at 19 prices, five minutes apart, to choose one.
+    for (let back = 0; back <= 19; back++) assert.ok(coinsNeeded(t - back * 300, false), new Date(t * 1000).toISOString());
+  }
+});
+
+test("no quick market that the keeper couldn't finish", () => {
   const t = at("2027-01-12T03:00:00Z");
   const { settleAt } = quickTimes(t, Infinity);
   assert.ok(quickTimes(t, settleAt + 720));
