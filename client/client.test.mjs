@@ -53,6 +53,16 @@ test("market terms are encoded with keys in byte order", () => {
   assert.deepEqual(keys, [...keys].sort());
 });
 
+test("a time for the line is only sent to a contract that knows about it", () => {
+  const terms = { currency: "BRL", strike: 0n, closeAt: 250, settleAt: 900, records: 1, minRecords: 1 };
+  const sent = (more) => scValToNative(marketParams({ ...terms, ...more }));
+  assert.equal("line_at" in sent({}), false); // the live contract would refuse the field
+  assert.equal(sent({ lineAt: 300 }).line_at, 300n);
+  assert.equal(sent({ lineAt: null, strike: 5n }).line_at, null);
+  const keys = Object.keys(sent({ lineAt: 300 }));
+  assert.deepEqual(keys, [...keys].sort());
+});
+
 test("payouts match the contract's test cases", () => {
   const m = { outcome: "Stronger", pool: 60n * UNIT, stronger: 40n * UNIT, weaker: 20n * UNIT };
   const pays = (market, stake, pick) => Number(payoutOf(market, { stake: stake * UNIT, pick }, 200)) / 1e7;

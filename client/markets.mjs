@@ -41,12 +41,16 @@ export const MARKET_ERRORS = /** @type {Record<number, string>} */ ({
   115: "Some picks are still being opened. Payouts start when they all are.",
   116: "This bet lost, so there is nothing to claim.",
   117: "This bet was already paid.",
+  118: "The line is already set.",
 });
 
 /**
  * @typedef {object} Terms
  * @property {string} currency
- * @property {bigint} strike     Oracle units: USD per 1 unit of the currency, 14 decimals.
+ * @property {bigint} strike     The line, in oracle units: USD per 1 unit of the currency, 14 decimals.
+ *                               0 while a market with `lineAt` still waits for it.
+ * @property {number | null} [lineAt] Unix seconds: the oracle's price then, after betting closes, is the
+ *                               line. Null if the strike is. Missing on the live contract, which only has strikes.
  * @property {number} closeAt    Unix seconds.
  * @property {number} settleAt   Unix seconds, a multiple of RESOLUTION.
  * @property {number} records    Oracle periods averaged.
@@ -83,6 +87,7 @@ export function marketParams(t) {
     twap_records: u32(t.records),
     min_records: u32(t.minRecords),
   };
+  if (t.lineAt !== undefined) fields.line_at = t.lineAt === null ? xdr.ScVal.scvVoid() : u64(t.lineAt);
   // A struct is encoded as a map whose keys must be in byte order.
   return xdr.ScVal.scvMap(
     Object.keys(fields)
@@ -106,7 +111,8 @@ export async function loadMarkets(contract, ids) {
       ? {
           id: ids[i],
           currency: String(m.params.currency),
-          strike: BigInt(m.params.strike),
+          strike: BigInt(m.line ?? m.params.strike),
+          lineAt: m.params.line_at === undefined || m.params.line_at === null ? m.params.line_at : Number(m.params.line_at),
           closeAt: Number(m.params.close_at),
           settleAt: Number(m.params.settle_at),
           records: m.params.twap_records,
@@ -220,6 +226,12 @@ export async function openBet(contract, signer, bet) {
   );
   return { side, hash };
 }
+
+/**
+ * Store the oracle's price at `lineAt` as the market's line. Anyone can, from that time on.
+ * @param {string} contract @param {Signer} signer Pays the network fee. @param {number} marketId
+ */
+export const setLine = (contract, signer, marketId) => invoke(TESTNET, contract, signer, "set_line", u64(marketId));
 
 /** Is the split final, so that claims can start? @param {Market} m @param {number} now Unix seconds. */
 export const claimsOpen = (m, now) =>
