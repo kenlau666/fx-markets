@@ -37,7 +37,7 @@ Use `stellar contract build`, not `cargo build --target wasm32v1-none`: it appli
 
 | Command (in `scripts/`) | Keys needed | What it does |
 |---|---|---|
-| `npm run demo` | none | The judge-facing demo (also runs from the repo root). Deploys its own token, mirror and markets from the WASM hashes in `deployments/testnet.json`, runs one market with three hidden picks on a real mainnet price (~15 min), and checks every balance. Exit 1 on any mismatch. |
+| `npm run demo` | none | The one-command demo (also runs from the repo root). Deploys its own token, mirror and markets from the WASM hashes in `deployments/testnet.json`, runs one market with three hidden picks on a real mainnet price (~15 min), and checks every balance. Exit 1 on any mismatch. |
 | `node rush.mjs 16 3` | none | Deploys its own contracts, then has 16 accounts bet at the same moment, 3 times, and compares what landed with the chain. Exit 1 if a bet was lost or misreported. Run it after touching `submit`, `placeBet` or the fees. |
 | `npm run verify` | none | Compares every mirrored price with mainnet Reflector. Exit 0 = pass, 1 = mismatch, 2 = nothing could be compared (relayer not running). |
 | `npm run relay` | `RELAYER_SECRET` | Copies mainnet Reflector FX prices to the testnet mirror, every minute. |
