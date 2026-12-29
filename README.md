@@ -8,7 +8,7 @@
 
 [![Play the video: a crowd of eyeballs copying someone's public bet](docs/video.jpg)](https://kenlau666.github.io/fx-markets/#video)
 
-![A quick market on USD/INR: the line, the last day of rates, and a bet to place](docs/market.jpg)
+![The app's home page: a quick round to bet on now, and every open market below it, each with its rate and the line](docs/market.jpg)
 
 <p>
   <img src="docs/sealed.jpg" width="190" alt="Your pick is sealed: the app shows the encrypted text that everyone else sees">
@@ -16,7 +16,7 @@
   <img src="docs/won.jpg" width="250" alt="You won $14.70: the payout has already arrived">
 </p>
 
-*The app on testnet: a market, a pick being sealed on a phone, the picks after betting closed, and a payout. The players are our own test accounts.*
+*The app on testnet: the open markets, a pick being sealed on a phone, the picks after betting closed, and a payout. The players are our own test accounts.*
 
 ## How to run
 
@@ -32,8 +32,9 @@ npm ci && npm test
 To bet in the app:
 
 1. Install the Varial browser extension, create a wallet, and switch it to **Testnet**.
-2. Press "Connect wallet". The app gets you test XLM for fees, then Varial asks you to approve two things: holding our test dollars, and collecting 1,000 of them.
-3. Pick a market, choose above or below, and approve the bet. The wallet gets the stake and the sealed pick, never your side.
+2. Open [the app](https://kenlau666.github.io/fx-markets/), and press Above or Below on any market.
+3. Choose a stake and press "Connect Varial". The first time, the app gets you test XLM for fees, and Varial asks you to approve two things: holding our test dollars, and collecting 1,000 of them.
+4. Press "Seal my pick", and approve the bet. The wallet gets the stake and the sealed pick, never your side.
 
 "My bets" follows each bet from sealed to paid. You don't have to come back or sign again to be paid.
 
