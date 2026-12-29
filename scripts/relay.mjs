@@ -18,10 +18,11 @@ if (!secret) {
 }
 const keypair = Keypair.fromSecret(secret);
 
+const failing = new Map();
 const once = process.argv.includes("--once");
 do {
   try {
-    if ((await relayOnce({ keypair })) === 0) {
+    if ((await relayOnce({ keypair, failing })) === 0) {
       const last = Number(await read(TESTNET, TESTNET.mirror, "last_timestamp"));
       console.log(`${fmtTime((Date.now() / 1000) | 0)} up to date (mirror at ${last ? fmtTime(last) : "empty"})`);
     }

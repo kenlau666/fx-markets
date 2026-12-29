@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { OPEN_WINDOW, SETTLE_DELAY, TESTNET, UNIT, VOID_AFTER, isQuick, toOraclePrice, toRate } from "@fx-markets/client";
+import { scValToNative } from "@stellar/stellar-sdk";
+import { MAINNET, OPEN_WINDOW, SETTLE_DELAY, TESTNET, UNIT, VOID_AFTER, isQuick, toOraclePrice, toRate } from "@fx-markets/client";
 import {
-  betsToPay, currenciesFirst, existing, existingQuick, houseSides, isLive, nextPassIn, ownMarkets, periodsToSettle, pickQuick, picksDue, quickTerms, settleDue,
+  betsToPay, existing, existingQuick, houseSides, isLive, nextPassIn, onlyRefund, ownMarkets, periodsToSettle, pickQuick, picksDue, quickTerms, settleDue,
   usualTerms,
 } from "./keeper.mjs";
-import { canWrite, missingPrices } from "./lib.mjs";
+import { canWrite, missingPrices, relayOnce } from "./lib.mjs";
 
 const S = 1_800_000_000; // a settlement time, on an oracle period
 /** @returns {any} */
@@ -149,11 +150,23 @@ test("a coin's line is a round number of dollars near its latest price", () => {
 });
 
 test("a period is written once both oracles have it, or one has kept the other waiting too long", () => {
-  assert.equal(canWrite(S, [S, S + 300], S + 40), true);
-  assert.equal(canWrite(S, [S, S - 300], S + 40), false);
-  assert.equal(canWrite(S, [S, S - 300], S + 239), false);
-  assert.equal(canWrite(S, [S, S - 300], S + 240), true);
-  assert.ok(240 < SETTLE_DELAY); // in time for the markets that settle on it
+  const weekday = Date.parse("2027-01-12T12:00:00Z") / 1000, saturday = Date.parse("2027-01-16T12:00:00Z") / 1000;
+  for (const [t, coinsLate] of /** @type {const} */ ([[weekday, true], [saturday, false]])) {
+    const at = (/** @type {number} */ other) => [{ coins: !coinsLate, latest: t }, { coins: coinsLate, latest: other }];
+    assert.equal(canWrite(t, at(t + 300), t + 40), true);
+    assert.equal(canWrite(t, at(t - 300), t + 239), false);
+    assert.equal(canWrite(t, at(t - 300), t + 240), true);
+    // The one that this moment's markets settle on is worth an hour.
+    const needed = [{ coins: !coinsLate, latest: t - 300 }, { coins: coinsLate, latest: t }];
+    assert.equal(canWrite(t, needed, t + 3599), false);
+    assert.equal(canWrite(t, needed, t + 3600), true);
+  }
+  // Except that coins stop holding up currencies as soon as those trade again.
+  const sunday = Date.parse("2027-01-17T21:50:00Z") / 1000;
+  const late = [{ coins: false, latest: sunday }, { coins: true, latest: 0 }];
+  assert.equal(canWrite(sunday, late, sunday + 599), false);
+  assert.equal(canWrite(sunday, late, sunday + 600), true);
+  assert.ok(240 + 60 < SETTLE_DELAY); // in time for the markets that settle on it
 });
 
 test("in quiet hours a small move is enough, but a price that rarely changes still isn't", () => {
@@ -195,31 +208,119 @@ test("prices that are missing from a period are asked for by name", () => {
   assert.deepEqual(missingPrices(new Map(), [S - 600], S - 600, ["BRL"]), []); // too late to add it
 });
 
-test("coins that can't be copied hold currencies up for two minutes at most", async () => {
-  let time = S, broken = true;
+/**
+ * A keeper copying prices once a minute, with oracles that can fail.
+ * @param {string} start @param {(t: number, coins: boolean, fn: string) => boolean} fails @param {string[]} [codes]
+ */
+function copying(start, fails, codes = ["BRL", "MXN", "BTC"]) {
+  const begin = Date.parse(start) / 1000;
+  let time = begin, last = begin - 300;
+  /** @type {Map<number, { codes: string, after: number }>} */
+  const mirror = new Map();
   /** @type {string[]} */
-  const copied = [];
-  const copy = currenciesFirst(async (codes) => {
-    if (broken && codes.includes("BTC")) throw new Error("no crypto oracle");
-    copied.push(codes.join(" "));
-  }, () => time);
-  await assert.rejects(copy(["BRL"], ["BTC"]), /no crypto oracle/); // it may pass, and a price left out is lost
-  time += 119;
-  await assert.rejects(copy(["BRL"], ["BTC"]));
-  assert.deepEqual(copied, []);
-  time += 1;
-  await copy(["BRL"], ["BTC"]);
-  assert.deepEqual(copied, ["BRL"]);
-  broken = false;
-  await copy(["BRL"], ["BTC"]);
-  assert.deepEqual(copied, ["BRL", "BRL BTC"]);
-  // Together with the wait for a late oracle, it is well before markets settle.
-  assert.ok(120 + 240 + 60 < SETTLE_DELAY);
+  const errors = [];
+  const failing = new Map();
+  const newest = () => Math.floor((time - 30) / 300) * 300;
+  /** @type {any} */
+  const ask = async (/** @type {any} */ _, /** @type {string} */ id, /** @type {string} */ fn, /** @type {any} */ __, /** @type {any} */ arg) => {
+    if (id === "mirror") return last;
+    if (fails(time, id === MAINNET.cryptoOracle, fn)) throw new Error("down");
+    if (fn === "last_timestamp") return newest();
+    if (fn === "price") {
+      const timestamp = Number(scValToNative(arg));
+      return timestamp <= newest() ? { price: 1n, timestamp } : undefined;
+    }
+    return Array.from({ length: 20 }, (_, k) => ({ price: 1n, timestamp: newest() - k * 300 }));
+  };
+  /** @type {any} */
+  const send = async (/** @type {any} */ _, /** @type {any} */ __, /** @type {any} */ ___, /** @type {any} */ ____, /** @type {any} */ ts, /** @type {any} */ assets) => {
+    last = Number(scValToNative(ts));
+    mirror.set(last, { codes: scValToNative(assets).map((/** @type {string[]} */ a) => a[1]).join(" "), after: time - last });
+    return { hash: "" };
+  };
+  const run = async (/** @type {number} */ minutes, periods = /** @type {number[]} */ ([])) => {
+    for (const end = time + minutes * 60; time < end; time += 60) {
+      await relayOnce({ mirror: "mirror", keypair: undefined, codes, periods, failing, log: () => {}, ask, send, clock: () => time })
+        .catch((e) => errors.push(e.message));
+    }
+  };
+  return { begin, mirror, errors, run, skip: (/** @type {number} */ minutes) => { time += minutes * 60; } };
+}
+const FAILURES = [["last_timestamp"], ["prices"], ["price"], ["last_timestamp", "prices", "price"]];
+
+test("currencies are copied in time to settle when coins can't be read, however that fails", async () => {
+  for (const fns of FAILURES) {
+    // Coins are also missing from old periods here, so that they are asked for by name.
+    const k = copying("2027-01-15T18:30:00Z", (_, coins, fn) => coins && fns.includes(fn));
+    await k.run(120, [k.begin]);
+    for (let ts = k.begin; ts < k.begin + 110 * 60; ts += 300) {
+      const got = k.mirror.get(ts);
+      assert.ok(got?.codes.startsWith("BRL MXN"), `${fns}: nothing at ${ts}`);
+      assert.ok(got.after < SETTLE_DELAY - 120, `${fns}: ${got.after} s`);
+    }
+    if (fns[0] !== "price") assert.match(k.errors[0], /can't read coins/);
+  }
 });
 
-test("when the currencies themselves can't be copied, that is reported", async () => {
-  const copy = currenciesFirst(async () => { throw new Error("no network"); }, () => S);
-  await assert.rejects(copy(["BRL"], []), /no network/);
+test("coins are copied in time to settle at a weekend when currencies can't be read", async () => {
+  for (const fns of FAILURES) {
+    const k = copying("2027-01-16T12:00:00Z", (_, coins, fn) => !coins && fns.includes(fn));
+    await k.run(120, [k.begin]);
+    for (let ts = k.begin; ts < k.begin + 110 * 60; ts += 300) {
+      const got = k.mirror.get(ts);
+      assert.ok(got?.codes.endsWith("BTC") && got.after < SETTLE_DELAY - 120, `${fns}: ${JSON.stringify(got)}`);
+    }
+  }
+});
+
+test("a bad request, or half an hour of them, loses no currency price", async () => {
+  for (const minutes of [1, 30]) {
+    const from = Date.parse("2027-01-15T18:30:00Z") / 1000;
+    const k = copying("2027-01-15T18:30:00Z", (t, coins) => !coins && t >= from + 1200 && t < from + 1200 + minutes * 60);
+    await k.run(90);
+    assert.ok(k.mirror.size >= 17);
+    for (const { codes } of k.mirror.values()) assert.equal(codes, "BRL MXN BTC");
+  }
+});
+
+test("nor does one just after the keeper was away, at a weekend or not", async () => {
+  for (const start of ["2027-01-15T18:30:00Z", "2027-01-16T12:00:00Z"]) {
+    for (const bad of [true, false]) {
+      const from = Date.parse(start) / 1000;
+      const k = copying(start, (t, coins) => coins === bad && t === from + 45 * 60); // the first thing it asks
+      k.skip(45);
+      await k.run(10);
+      assert.equal(k.errors.length, 1);
+      assert.ok(k.mirror.size >= 10);
+      for (const { codes } of k.mirror.values()) assert.equal(codes, "BRL MXN BTC");
+    }
+  }
+});
+
+test("the last currency prices before the weekend aren't lost to the coins that follow", async () => {
+  const from = Date.parse("2027-01-15T20:30:00Z") / 1000, shut = from + 1800;
+  const k = copying("2027-01-15T20:30:00Z", (t, coins) => !coins && t >= from + 1200 && t < from + 3000);
+  await k.run(70);
+  for (let ts = from; ts < shut; ts += 300) assert.equal(k.mirror.get(ts)?.codes, "BRL MXN BTC");
+  assert.ok(k.mirror.has(shut + 1800)); // and then it carries on
+});
+
+test("with only currencies to copy, nothing is written until they can be read", async () => {
+  const from = Date.parse("2027-01-12T12:00:00Z") / 1000;
+  const k = copying("2027-01-12T12:00:00Z", (t) => t < from + 80 * 60, ["BRL", "MXN"]);
+  await k.run(79);
+  assert.equal(k.mirror.size, 0);
+  assert.match(k.errors[0], /can't read currencies/);
+  await k.run(5);
+  assert.ok(k.mirror.size >= 16);
+});
+
+test("a market without a price is left alone until its refund, unless the chain's clock is just behind", () => {
+  const m = market();
+  const notReady = "settle: HostError: Error(Contract, #112)";
+  assert.equal(onlyRefund(m, notReady, S + SETTLE_DELAY + 2), false);
+  assert.equal(onlyRefund(m, notReady, S + SETTLE_DELAY + 61), true);
+  assert.equal(onlyRefund(m, "fetch failed", S + SETTLE_DELAY + 61), false);
 });
 
 test("the keeper writes to the mirror that is in the deployment file, and only adds the three coins there", () => {

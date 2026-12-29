@@ -51,6 +51,15 @@ export const settleDue = (m, mirrorAt, now) =>
   m.outcome === "Pending" && m.bets > 0 && now >= m.settleAt + SETTLE_DELAY &&
   (mirrorAt >= m.settleAt || now >= m.settleAt + VOID_AFTER);
 
+/**
+ * Can it only be refunded now? A period is written once, so if a price is still missing after
+ * the last one, it stays missing, and asking again before the refund is due is a waste of time.
+ * This is what becomes of a stranger's market on a coin while currencies trade.
+ * @param {Market} m @param {string} error What `settle` said. @param {number} now
+ */
+export const onlyRefund = (m, error, now) =>
+  /Error\(Contract, #112\)/.test(error) && now > m.settleAt + SETTLE_DELAY + 60; // the chain's clock may be behind
+
 /** Bets that are owed money. @param {Market} m @param {Bet[]} bets @param {number} feeBps @param {number} now */
 export const betsToPay = (m, bets, feeBps, now) =>
   claimsOpen(m, now) ? bets.filter((b) => !b.paid && payoutOf(m, b, feeBps) > 0n) : [];
@@ -134,33 +143,6 @@ export function pickQuick(history, now) {
     best = { currency, strike: toOraclePrice(Number(rate.toFixed(rateDecimals(rate))), currency), move };
   }
   return best.currency ? { currency: best.currency, strike: best.strike } : undefined;
-}
-
-/** How long currencies wait for coins that can't be copied. Markets settle ten minutes after their time. */
-const COIN_PATIENCE = 2 * 60;
-
-/**
- * Copies currencies and coins together, because a period can be written only once. But if that
- * keeps failing, whatever the reason, the currencies go alone: coins must never hold them up.
- * @param {(codes: string[]) => Promise<unknown>} copy Copies the prices of these, or throws.
- * @param {() => number} now
- */
-export function currenciesFirst(copy, now) {
-  let failingSince = 0;
-  return async (/** @type {string[]} */ currencies, /** @type {string[]} */ coins) => {
-    if (coins.length) {
-      try {
-        await copy([...currencies, ...coins]);
-        failingSince = 0;
-        return;
-      } catch (e) {
-        failingSince ||= now();
-        if (now() - failingSince < COIN_PATIENCE) throw e;
-        console.warn(`copying currencies without coins: ${/** @type {any} */ (e)?.message}`);
-      }
-    }
-    await copy(currencies);
-  };
 }
 
 /** @param {{ currency: string, strike: bigint }} pick @param {{ closeAt: number, settleAt: number }} times @returns {Terms} */

@@ -21,11 +21,11 @@
 import { readFileSync } from "node:fs";
 import { Keypair, hash, xdr } from "@stellar/stellar-sdk";
 import {
-  RECENT_MARKETS, TESTNET, UNIT, address, assetScVal, claimsOpen, fmtTime, invoke, isCrypto, isQuick, loadBets, loadMarkets,
+  RECENT_MARKETS, TESTNET, UNIT, VOID_AFTER, address, assetScVal, claimsOpen, fmtTime, invoke, isQuick, loadBets, loadMarkets,
   marketParams, mirrorAssets, openBet, pairOf, placeBet, rateDecimals, read, relayOnce, strikeRate, toRate, u32, u64,
 } from "./lib.mjs";
 import {
-  betsToPay, currenciesFirst, existing, existingQuick, houseSides, isLive, nextPassIn, ownMarkets, periodsToSettle, pickQuick, picksDue, quickTerms, settleDue,
+  betsToPay, existing, existingQuick, houseSides, isLive, nextPassIn, onlyRefund, ownMarkets, periodsToSettle, pickQuick, picksDue, quickTerms, settleDue,
   usualTerms,
 } from "./keeper.mjs";
 import { coinsNeeded, marketTimes, quickAssets, quickTimes } from "./targets.mjs";
@@ -50,17 +50,16 @@ const until = process.argv.includes("--loop") ? now() + 60 * minutes(process.env
 /** Markets there is nothing left to do on. */
 const done = new Set();
 let markets = [];
+/** Markets that have no price to settle on, and wait for their refund. */
+const refunds = new Set();
 /** Markets this run created, in case betting on them failed. */
 const created = [];
 /** Is there more to do already? Then the next pass comes at once. */
 let unfinished = false;
 let failures = 0;
+/** Oracles that can't be read, and since when. */
+const failing = new Map();
 let passStarted = 0;
-
-const copyPrices = currenciesFirst(
-  (codes) => relayOnce({ mirror: MIRROR, keypair: relayer, codes, periods: periodsToSettle(markets, now()) }),
-  now,
-);
 
 let stopping = false;
 let wake = () => {};
@@ -115,7 +114,8 @@ async function relay() {
   const coins = coinsNeeded(now(), markets) ? COINS : [];
   if (coins.length) await attempt("add coins to the mirror", () => addToMirror(coins));
   const known = await mirrorAssets(MIRROR);
-  await copyPrices(CURRENCIES, coins.filter((c) => known.includes(c)));
+  const codes = [...CURRENCIES, ...coins.filter((c) => known.includes(c))];
+  await relayOnce({ mirror: MIRROR, keypair: relayer, codes, periods: periodsToSettle(markets, now()), failing });
 }
 
 /** The mirror takes prices only for the assets on its list. This adds what is missing, once and for good. */
@@ -160,9 +160,13 @@ async function openPicks() {
 }
 
 async function settle(mirrorAt) {
-  for (const m of markets.filter((m) => settleDue(m, mirrorAt, now()))) {
+  const due = markets.filter((m) => settleDue(m, mirrorAt, now()) && !(refunds.has(m.id) && now() < m.settleAt + VOID_AFTER));
+  for (const m of due) {
     await attempt(`settle #${m.id}`, async () => {
-      const { value, hash: tx } = await invoke(TESTNET, MARKETS, keeper, "settle", u64(m.id));
+      const { value, hash: tx } = await invoke(TESTNET, MARKETS, keeper, "settle", u64(m.id)).catch((e) => {
+        if (onlyRefund(m, reason(e), now())) refunds.add(m.id);
+        throw e;
+      });
       console.log(`settled #${m.id} ${m.currency}: ${value[0]}  tx ${tx}`);
     });
   }
