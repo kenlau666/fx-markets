@@ -374,9 +374,9 @@ code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.8rem
 .coins .coin { position: absolute; font-size: 1rem; opacity: 0; animation: burst 1.5s cubic-bezier(0.15, 0.7, 0.4, 1) backwards; }
 
 /* ---- the film ---- */
-.film { display: grid; justify-items: start; gap: 18px; max-width: min(1080px, 100%); margin: 0 auto; padding: 28px 0; }
+.film { display: grid; justify-items: start; gap: 18px; max-width: min(1080px, 100%, 128vh); margin: 0 auto; padding: 28px 0; }
 .film h1 { font-size: 2.4rem; line-height: 1.1; }
-.film video { display: block; width: 100%; max-height: 72vh; aspect-ratio: 16 / 9; border: 3px solid var(--ink); box-shadow: 5px 5px 0 var(--ink); background: var(--ink); }
+.film video { display: block; width: 100%; aspect-ratio: 16 / 9; border: 3px solid var(--ink); box-shadow: 5px 5px 0 var(--ink); background: var(--ink); }
 .film p { max-width: 70ch; color: var(--soft); }
 
 /* ---- my bets ---- */
@@ -534,4 +534,7 @@ footer p { max-width: 90ch; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+@media (max-width: 350px) {
+  .sections { gap: 11px; font-size: 0.9rem; } /* leaves room for the sound button beside it */
 }
