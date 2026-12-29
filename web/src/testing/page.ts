@@ -1,6 +1,9 @@
 // A page without a browser: the app's own modules, compiled by Vite and run on jsdom.
 import { JSDOM } from "jsdom";
+import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ReactElement } from "react";
 import { type Plugin, createServer } from "vite";
@@ -29,13 +32,16 @@ const sdkNames: Plugin = {
   load: (id) => (id === "\0sdk" ? Object.keys((globalThis as any).varialSdk).filter((k) => k !== "default").map((k) => `export const ${k} = globalThis.varialSdk.${k};`).join("\n") : undefined),
 };
 
+// Test files run side by side, and two servers must not fill one cache.
+const cacheDir = mkdtempSync(join(tmpdir(), "fx-markets-test-"));
 const vite = await createServer({
+  cacheDir,
   root: fileURLToPath(new URL("../..", import.meta.url)), logLevel: "error", appType: "custom", plugins: [sdkNames], ssr: { noExternal: [SDK] },
   server: { middlewareMode: true, ws: false, watch: null }, optimizeDeps: { noDiscovery: true },
 });
 /** One of the app's modules, by its name in src. */
 export const load = <T>(name: string) => vite.ssrLoadModule(`/src/${name}`) as Promise<T>;
-export const close = async () => { await vite.close(); window.close(); };
+export const close = async () => { await vite.close(); window.close(); rmSync(cacheDir, { recursive: true, force: true }); };
 
 /** Show this on the page, in place of what was there. */
 export async function show(element: ReactElement) {
