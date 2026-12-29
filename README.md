@@ -122,7 +122,7 @@ This helps, but doesn't solve it. We replayed our rules on mainnet prices from 2
 | At closing | $4.90 / $7.00 | $0.00 | +$2.23 / +$3.94 | -$1.79 / -$1.80 |
 | At a random moment | $4.90 / $7.00 | $2.93 | +$0.23 / +$3.00 | -$1.36 / -$0.25 |
 
-The higher win for an opening bet comes from the larger house stake. With the stake unchanged, an opening bet against house money alone would win what it does today, $4.90 or $7.00, and later bets would win less.
+Against house money alone, the weighting never pays an early bettor more. The higher win for an opening bet comes from the $50 house stake: with the stake unchanged, that bet would win what it does today, $4.90 or $7.00, and later bets would win less. Early bettors gain from the weighting only when other people bet on their side later.
 
 So following the rate late would stop paying. But someone who arrives partway, with a view of their own, would win less than they do today. That is why we haven't switched: first, most people need to be able to join a round near its start.
 
