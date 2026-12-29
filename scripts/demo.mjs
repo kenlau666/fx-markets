@@ -12,8 +12,8 @@
 //    hidden picks;
 // 5. tries to peek before betting closes, and to set the line, and shows that it can't;
 // 6. after closing, has a stranger's account open every pick from the chain alone;
-// 7. has the stranger set the line: Reflector's first price after betting closed;
-// 8. waits for the price ten minutes after the line (about 25 minutes in all), settles, pays
+// 7. has the stranger set the line: Reflector's first price averaged entirely after closing;
+// 8. waits for the price ten minutes after the line (about 20 minutes in all), settles, pays
 //    the winners without their help, and checks every balance to the last unit.
 //
 // Set CURRENCY=MXN (or NGN, INR, BTC, ...) to use another currency or coin.
@@ -21,7 +21,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { Address, Asset as ClassicAsset, Keypair, Operation, xdr } from "@stellar/stellar-sdk";
 import {
-  MAINNET, RESOLUTION, SEAL_MARGIN, SETTLE_DELAY, TESTNET, UNIT,
+  MAINNET, RESOLUTION, SEAL_MARGIN, TESTNET, UNIT,
   assetScVal, drandKey, fmtTime, invoke, loadMarketBets, loadMarkets, marketParams, openBet, setLine,
   oracleFor, pairOf, payoutOf, placeBet, rateDecimals, read, relayOnce, sealRound, submit, toRate, u32, u64,
 } from "./lib.mjs";
@@ -31,6 +31,7 @@ const dep = JSON.parse(readFileSync(new URL("../deployments/testnet.json", impor
 const CURRENCY = process.env.CURRENCY ?? "BRL";
 const PAIR = pairOf(CURRENCY);
 const FEE_BPS = 200;
+const WASM = (dep.lineAfterClosing ?? dep).marketsWasmHash;
 const LENGTH = 2 * RESOLUTION; // from the line to the result
 const START = 100n * UNIT; // what each player begins with
 const tty = process.stdout.isTTY;
@@ -71,13 +72,13 @@ async function main() {
 
   const { value: mirror, hash: mirrorTx } = await deployMirror(stranger, dep.mirrorWasmHash, [CURRENCY]);
   note("deploy_mirror", mirrorTx);
-  const { value: markets, hash: marketsTx } = await deployMarkets(issuer, dep.lineAfterClosing.marketsWasmHash, {
+  const { value: markets, hash: marketsTx } = await deployMarkets(issuer, WASM, {
     token, mirror, feeBps: FEE_BPS, feeTo: feeTo.publicKey(),
   });
   note("deploy_markets", marketsTx);
-  Object.assign(run.contracts, { token, mirror, markets, marketsWasmHash: dep.lineAfterClosing.marketsWasmHash, mirrorWasmHash: dep.mirrorWasmHash });
+  Object.assign(run.contracts, { token, mirror, markets, marketsWasmHash: WASM, mirrorWasmHash: dep.mirrorWasmHash });
   say(`mirror oracle    ${mirror}`);
-  say(`markets contract ${markets} ${dim("(this branch's WASM, not the live one)")}`);
+  say(`markets contract ${markets} ${WASM === dep.marketsWasmHash ? "" : dim("(this branch's WASM, not the live one)")}`);
 
   step(`3. Today's ${PAIR} rate, from Reflector on Stellar mainnet`);
   const now0 = (Date.now() / 1000) | 0;
@@ -99,7 +100,8 @@ async function main() {
 
   step("4. One market, three hidden picks");
   const closeAt = ((Date.now() / 1000) | 0) + 100;
-  const lineAt = (Math.floor(closeAt / RESOLUTION) + 1) * RESOLUTION; // after closing, never at it
+  // A price averages the five minutes up to its time, and none of them may come before closing.
+  const lineAt = Math.ceil((closeAt + RESOLUTION) / RESOLUTION) * RESOLUTION;
   const settleAt = lineAt + LENGTH;
   const created = await invoke(TESTNET, markets, stranger, "create_market", marketParams({
     currency: CURRENCY, strike: 0n, lineAt, closeAt, settleAt,
@@ -108,7 +110,12 @@ async function main() {
   const id = Number(created.value);
   note("create_market", created.hash);
   say(`will ${PAIR} be below or above the line at ${fmtTime(settleAt)}?`);
-  say(`the line will be its price at ${fmtTime(lineAt)}, after betting closes at ${fmtTime(closeAt)}`);
+  say(`betting closes at ${fmtTime(closeAt)}, and the line will be the ${fmtTime(lineAt)} price: an average of the five minutes before`);
+  const tooSoon = await read(TESTNET, markets, "create_market", marketParams({
+    currency: CURRENCY, strike: 0n, lineAt: lineAt - RESOLUTION, closeAt, settleAt, records: 1, minRecords: 1,
+  })).then(() => "", (e) => e.message);
+  if (!tooSoon.includes("#102")) throw new Error(`a line that people can see coming should be refused, got: ${tooSoon || "success"}`);
+  say("✓ the contract refuses a market whose line starts to form while betting is open");
   await Promise.all(players.map(async (p) => {
     const bet = await placeBet(markets, p.key, { id, closeAt }, p.side, p.stake);
     note(`bet_${p.name}`, bet.hash);
@@ -156,14 +163,14 @@ async function main() {
   say(`the stranger sets it: ${bold(rate(line))}, ${Math.round(lineAt - closeAt)} s after betting closed`);
   say(`✓ that equals mainnet Reflector's ${CURRENCY} price for ${fmtTime(lineAt)}`);
 
-  step(`8. Waiting for the ${fmtTime(settleAt)} price, plus the 10-minute settlement delay`);
-  const settleFrom = settleAt + SETTLE_DELAY + 5;
-  while (Date.now() / 1000 < settleFrom || Number(await read(TESTNET, mirror, "last_timestamp")) < settleAt) {
+  step(`8. Waiting for the ${fmtTime(settleAt)} price`);
+  const settleFrom = settleAt + 40;
+  while (Number(await read(TESTNET, mirror, "last_timestamp")) < settleAt) {
     await relay(settleAt - RESOLUTION);
     const left = Math.max(0, Math.ceil((settleFrom - Date.now() / 1000) / 60));
     const last = await read(TESTNET, mirror, "lastprice", assetScVal(CURRENCY));
     say(dim(`${left ? `~${left} min left` : "waiting for the mainnet price"}; latest ${PAIR} ${rate(last.price)} at ${fmtTime(Number(last.timestamp))}`));
-    await sleep(60_000);
+    await sleep(Math.max(15_000, Math.min(60_000, settleFrom * 1000 - Date.now())));
   }
 
   step("9. Settle on the oracle price, and pay the winners");

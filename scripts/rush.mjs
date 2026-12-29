@@ -18,7 +18,7 @@ await fund(issuer);
 const tusd = new Asset("TUSD", issuer.publicKey());
 await submit(TESTNET, issuer, Operation.createStellarAssetContract({ asset: tusd }), "token");
 const { value: mirror } = await deployMirror(issuer, dep.mirrorWasmHash, ["BRL"]);
-const { value: markets } = await deployMarkets(issuer, dep.marketsWasmHash, {
+const { value: markets } = await deployMarkets(issuer, (dep.lineAfterClosing ?? dep).marketsWasmHash, {
   token: tusd.contractId(TESTNET.passphrase), mirror, feeBps: dep.feeBps, feeTo: dep.feeTo,
 });
 const keys = Array.from({ length: bettors }, () => Keypair.random());

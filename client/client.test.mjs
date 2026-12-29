@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { scValToNative } from "@stellar/stellar-sdk";
 import {
-  OPEN_WINDOW, UNIT, claimsOpen, commitmentHash, marketParams, openSeal, oracleFor, pairOf, payoutOf, placeOf, pricesIn, rateDecimals, roundRate, sealPick,
-  drandKey, sealRound, sideAt, toOraclePrice, toRate,
+  OPEN_WINDOW, PRICE_LAG, SETTLE_DELAY, UNIT, claimsOpen, commitmentHash, dueAt, isQuick, marketParams, marketsOf, openSeal, oracleFor, pairOf, payoutOf, placeOf, pricesIn, rateDecimals, roundRate, sealPick,
+  drandKey, sealRound, settlesFrom, sideAt, toOraclePrice, toRate,
 } from "./index.mjs";
 
 const bet = {
@@ -116,4 +116,30 @@ test("a stronger currency ends below its line, and a stronger coin above", () =>
     assert.equal(placeOf(end > line ? "Stronger" : "Weaker", code), "above");
   }
   assert.notEqual(oracleFor("BRL"), oracleFor("BTC"));
+});
+
+const TIMES = { records: 1, closeAt: 1_800_000_000, lineAt: 1_800_000_300, settleAt: 1_800_000_900 };
+
+test("a quick market takes its line five minutes after closing and settles ten minutes later", () => {
+  assert.equal(isQuick(TIMES), true);
+  assert.equal(isQuick({ ...TIMES, records: 6 }), false);
+  assert.equal(isQuick({ ...TIMES, closeAt: TIMES.closeAt - 300 }), false);
+  assert.equal(isQuick({ ...TIMES, settleAt: TIMES.settleAt + 300 }), false);
+  // On the first contract, which has no such line, betting closed two minutes before the result.
+  assert.equal(isQuick({ records: 1, closeAt: 1_800_000_780, settleAt: 1_800_000_900 }), true);
+  assert.equal(isQuick({ records: 1, closeAt: 1_800_000_600, settleAt: 1_800_000_900 }), false);
+});
+
+test("only the first contract always waits ten minutes to settle", () => {
+  const { settleAt } = TIMES;
+  assert.deepEqual([settlesFrom({ settleAt }), dueAt({ settleAt })], [settleAt + SETTLE_DELAY, settleAt + SETTLE_DELAY]);
+  for (const lineAt of [TIMES.lineAt, null]) {
+    assert.deepEqual([settlesFrom({ settleAt, lineAt }), dueAt({ settleAt, lineAt })], [settleAt, settleAt + PRICE_LAG]);
+  }
+});
+
+test("a market's number says which contract it is on", () => {
+  const both = marketsOf({ markets: "NEW", firstMarket: 1000, previous: { markets: "OLD" } });
+  assert.deepEqual([0, 999, 1000, 5000].map(both.contractOf), ["OLD", "OLD", "NEW", "NEW"]);
+  assert.equal(marketsOf({ markets: "ONLY" }).contractOf(3), "ONLY");
 });
