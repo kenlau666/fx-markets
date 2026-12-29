@@ -113,18 +113,24 @@ Winners share the losing stakes by size alone, so waiting costs nothing and tell
 
 This helps, but doesn't solve it. We replayed our rules on mainnet prices from 21 to 28 December 2026, always taking the side the rate was on as betting closed. That was right about 8 times in 10, on longer markets (82 of 100) and quick ones (549 of 669) alike. Skipping the close calls made it about 9 in 10 (`node scripts/replay.mjs`). Quick markets come round every ten minutes, so there it adds up fastest.
 
-**The next version, not live: early bets win more than late ones.** We've written and tested a contract that shares the losing stakes by stake × (time left until closing)². On the same week of prices, $10 against our house money alone would have gone like this. The house stakes $10 or $25 a side today, and would stake $50.
+**The next version, not live: the line is set after betting closes.** Today everyone can see the line while they bet, and so which side of it the rate is on. In a version on the [`line-after-closing` branch](https://github.com/kenlau666/fx-markets/tree/line-after-closing), the line is Reflector's first price *after* betting closes. While anyone can bet there is no line to compare the rate with, and someone who arrives halfway loses nothing by it. The contract checks that the line comes after closing and before every price used for the result. If the price ends on the line, or one is missing after six hours, everyone gets their stake back.
 
-| $10 bet placed | A win adds today, quick / longer | A win would add | Following the rate makes today, quick / longer | It would make |
-|---|---|---|---|---|
-| As the market opens | $4.90 / $7.00 | $8.17 | -$1.78 / +$1.22 | +$0.02 / +$1.99 |
-| Halfway | $4.90 / $7.00 | $2.33 | +$0.67 / +$3.60 | -$1.17 / -$0.13 |
-| At closing | $4.90 / $7.00 | $0.00 | +$2.23 / +$3.94 | -$1.79 / -$1.80 |
-| At a random moment | $4.90 / $7.00 | $2.93 | +$0.23 / +$3.00 | -$1.36 / -$0.25 |
+On the same week of prices, betting as betting closes on the way the rate had been moving:
 
-Against house money alone, the weighting never pays an early bettor more. The higher win for an opening bet comes from the $50 house stake: with the stake unchanged, that bet would win what it does today, $4.90 or $7.00, and later bets would win less. Early bettors gain from the weighting only when other people bet on their side later.
+| | Today, on the side the rate is on | Line set after closing |
+|---|---|---|
+| Quick markets | right in 549 of 669 (82%) | right in 50% to 52% of about 650, whether following the last 5 minutes, 10 minutes, hour or 6 hours. A coin would land within 4 points of 50 |
+| Longer markets | right in 82 of 100 (82%) | right in 47% to 57% of about 90. That is too few to say much |
 
-So following the rate late would stop paying. But someone who arrives partway, with a view of their own, would win less than they do today. That is why we haven't switched: first, most people need to be able to join a round near its start.
+What this does and doesn't show:
+
+- **It isn't a new idea.** [PancakeSwap Prediction](https://docs.pancake.xyz/play/prediction/prediction-faq) also locks a price when betting ends and compares a later one with it. What we add is that the picks are sealed until then.
+- **A quick round becomes close to a coin toss.** That is fair to everyone in it, but winning one says nothing about skill. It would also take ten minutes longer than now.
+- **Simply following the rate stops working.** That doesn't prove that nothing else would work.
+
+To check it, `git switch line-after-closing && cargo test`: 44 contract tests, nine of them on the line. `npm run demo` there plays a whole round on testnet with contracts of its own (about 25 minutes, no keys). In our run on 29 December, three of our own test accounts bet with [their picks sealed](https://stellar.expert/explorer/testnet/tx/35f4dd20d71b01b033085873a31430cb72bb451ba61db2c6752a63452be9f562), and [the line was set](https://stellar.expert/explorer/testnet/tx/942d1a4d712cc07a1001d65993ed251ded93b2a0037fbce69920a5e611bf9083) at 5.6777, the price 12 seconds after betting closed. Ten minutes later USD/BRL was at 5.6788, the market [settled](https://stellar.expert/explorer/testnet/tx/f600c40748be0e249a9b47f34863c183919933284d748e2711f6f9b0b4398a69), [the winner was paid](https://stellar.expert/explorer/testnet/tx/5b9b6af7b04803d23b090a9c38c0962ff4f0c78661b4457f2c503070f1ac7d62), and the contract ended at 0. The app, the keeper and the live contract still work the old way.
+
+We also tried paying early bets more. That stopped late followers too, but someone who arrives partway would have won less than they do today, so we prefer this.
 
 ## Live on testnet
 

@@ -1,6 +1,6 @@
-// How often does betting late win, and would it still pay if early bets won more? Replays the
-// keeper's own rules on a week of Reflector's mainnet prices, always betting on the side the
-// rate is on. It needs no keys and no network.
+// How often does betting late win, and would it still if the line were set after betting closes?
+// Replays the keeper's own rules on a week of Reflector's mainnet prices, always betting on the
+// side the rate is on, or on the way it was moving. It needs no keys and no network.
 //
 //   node replay.mjs
 import { readFileSync } from "node:fs";
@@ -77,29 +77,40 @@ for (const [name, quick, close] of [["Quick markets", true, 0.0001], ["Longer ma
   }
 }
 
-// The next version of the contract: winners share by stake x (time left)^2, not by stake alone.
-const FEE = 0.02;
-const STAKE = 10;
-/** What a win adds to the stake, if the only others are the house, with as much on each side from the opening. */
-const win = (part, house, early) => {
-  const mine = STAKE * (early ? (1 - part) ** 2 : 1);
-  return ((house * mine) / (mine + house)) * (1 - FEE);
-};
-const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length;
-const usd = (n) => `${n < 0 ? "-" : "+"}$${Math.abs(n).toFixed(2)}`;
-const MOMENTS = [["as it opens", 0], ["a quarter of the way", 0.25], ["halfway", 0.5], ["three quarters", 0.75], ["at closing time", 1]];
-const ANY = Array.from({ length: 101 }, (_, i) => i / 100);
+// The next version, not live: the line is the first price after betting closes, not one set at the
+// opening. The same markets again, each ending as long after its line as it does after closing now,
+// or ten minutes for a quick one. The bettor still follows the rate: the way it moved before closing.
+const LOOK_BACK = [["the last 5 minutes", 300], ["the last 10 minutes", 600], ["the last hour", 3600], ["the last 6 hours", 6 * 3600]];
+const lined = markets.flatMap((m) => {
+  if (m.unknown && isQuick(m)) return [];
+  const lineAt = (Math.floor(m.closeAt / RESOLUTION) + 1) * RESOLUTION; // after closing, never at it
+  const settleAt = isQuick(m) ? lineAt + 600 : m.settleAt;
+  if (settleAt > last || !currenciesTrade(settleAt) || !currenciesTrade(lineAt)) return [];
+  const line = prices.get(lineAt)?.[m.currency];
+  const end = settlePrice({ ...m, settleAt });
+  // The newest price anyone can have as betting closes.
+  const seenAt = Math.ceil(m.closeAt / RESOLUTION) * RESOLUTION - RESOLUTION;
+  return line === undefined || end === undefined ? [] : [{ ...m, line, end, seenAt }];
+});
+/** Two standard deviations of a coin tossed `n` times, in percent. */
+const luck = (n) => Math.round(100 / Math.sqrt(n));
 
-console.log(`\nIf early bets won more (not live): $${STAKE} against the house's money alone, today and then`);
-for (const [name, quick, today, then] of [["Quick markets", true, 10, 50], ["Longer markets", false, 25, 50]]) {
-  console.log(`  ${name}, with $${today} from the house on each side today, and $${then} then`);
-  const row = (label, parts) => {
-    const [now, next] = [[today, false], [then, true]].map(([house, early]) => ({
-      adds: usd(mean(parts.map((p) => win(p, house, early)))),
-      follows: usd(mean(parts.map((p) => mean(betsAt(quick, p).map((b) => (b.right ? win(p, house, early) : -STAKE)))))),
-    }));
-    console.log(`    ${label.padEnd(20)}  a win adds ${now.adds}, then ${next.adds}   following the rate makes ${now.follows}, then ${next.follows}`);
-  };
-  for (const [label, part] of MOMENTS) row(label, [part]);
-  row("at a random moment", ANY);
+const share = (calls) => `right in ${calls.filter(Boolean).length} of ${calls.length} (${((100 * calls.filter(Boolean).length) / calls.length).toFixed(1)}%, where 19 coins in 20 land within ${luck(calls.length)} of 50)`;
+
+console.log("\nIf the line were the first price after betting closes (not live), betting at closing time:");
+for (const [name, quick] of [["Quick markets, ten minutes from line to result", true], ["Longer markets", false]]) {
+  const all = lined.filter((m) => isQuick(m) === quick);
+  const decided = all.filter((m) => m.end !== m.line);
+  console.log(`  ${name}: ${all.length}, of which ${all.length - decided.length} tie`);
+  for (const [label, back] of LOOK_BACK) {
+    console.log(`    following ${label.padEnd(20)} ${share(decided.flatMap((m) => {
+      const [now, then] = [m.seenAt, m.seenAt - back].map((t) => prices.get(t)?.[m.currency]);
+      return now === undefined || then === undefined || now === then ? [] : [now > then === m.end > m.line];
+    }))}`);
+  }
+  // Someone with a faster feed than Reflector can guess the line itself. This is the most that could tell them.
+  console.log(`    even knowing the line already  ${share(decided.flatMap((m) => {
+    const now = prices.get(m.seenAt)?.[m.currency];
+    return now === undefined || now === m.line ? [] : [m.line > now === m.end > m.line];
+  }))}`);
 }
