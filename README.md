@@ -4,7 +4,7 @@
 
 **Try it in your browser: [kenlau666.github.io/fx-markets](https://kenlau666.github.io/fx-markets/)**. It runs on Stellar testnet with test money. Bet with the [Varial](https://varialwallet.com) wallet (called Freighter until October 2026) on a computer, or press "Try it without a wallet", which works on a phone too.
 
-**Watch the idea in a minute** (with sound). The round in it is a real one on testnet, with the waiting cut; the house and both players are ours, and [this is its settlement](https://stellar.expert/explorer/testnet/tx/95c6afd81a17e3273026fb3e21f3e96072e214a16d90d69a899c4ed95e2beff1). **It was filmed on the first version**, where people bet above or below a line they could see from the start. Now they bet up or down, from a price that comes out after betting closes. It doesn't show a bet being approved in Varial either.
+**Watch the idea in a minute** (with sound). The round in it is a real one on testnet, with the waiting cut; the house and both players are ours, and [this is its settlement](https://stellar.expert/explorer/testnet/tx/2852b20d9e4f6b3c2ea911bb9f920f34c7b5448de56c91e51e9fef1e6e9cb2aa). It doesn't show a bet being approved in Varial.
 
 [![Play the video: a crowd of eyeballs copying someone's public bet](docs/video.jpg)](https://kenlau666.github.io/fx-markets/#video)
 
