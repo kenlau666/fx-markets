@@ -1,8 +1,14 @@
 {
   "network": "testnet",
-  "markets": "CAJKLUDWMGGBFCOBUISQOHVWTHDDU4ATRSSAZLNBGSUD64OKKXN2LQBD",
-  "marketsDeployTx": "7a399f8d073199fa1678cefa37406328b5e1359f34aeddc6fdfa99212b5e3092",
-  "marketsWasmHash": "d51cbb0ccbc1ef9ec727d36dcaab7882bb0b99a242abfd9d62963dc213bcea79",
+  "markets": "CDJQLQMLROMO2N5KZZHKOSNZLTO7U24NDVJ6OXYK63U5FXQ6LPUFP4FH",
+  "firstMarket": 1000,
+  "marketsDeployTx": "59dd918ffd4df451da96cdae7d85062a8fd7da08ffab16d8475ccc9ebecb140e",
+  "marketsWasmHash": "f542210f11744448de087951e5497e159e5e3ea9fc50553182fadf3672fd8df6",
+  "previous": {
+    "markets": "CAJKLUDWMGGBFCOBUISQOHVWTHDDU4ATRSSAZLNBGSUD64OKKXN2LQBD",
+    "marketsWasmHash": "d51cbb0ccbc1ef9ec727d36dcaab7882bb0b99a242abfd9d62963dc213bcea79",
+    "note": "The first version, whose markets have a line from the start. Nothing new is opened on it, and bets there are still settled and paid"
+  },
   "feeBps": 200,
   "minStake": 1,
   "feeTo": "GC5LVFOFHWHFP6WB3TQP6BT5ZSCEHISW7CTPJOW23254L2MJ2NWYFBY4",
@@ -37,10 +43,6 @@
     "ETH",
     "XLM"
   ],
-  "lineAfterClosing": {
-    "marketsWasmHash": "f542210f11744448de087951e5497e159e5e3ea9fc50553182fadf3672fd8df6",
-    "note": "The contract on this branch, whose markets can take their line a whole price period after betting closes. Not live: only the demo deploys it, for itself"
-  },
   "retired": {
     "markets": {
       "id": "CAGLXAPSAQHGW4HHHDMNYFJ2Y72QDYM2ASCPAGCT7LEG6ICOGQVOLOZY",

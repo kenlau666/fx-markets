@@ -6,7 +6,7 @@
 // 1. creates six throwaway testnet accounts with Friendbot;
 // 2. issues its own TUSD test token, and deploys its own mirror oracle and markets
 //    contract from the WASM already on testnet (the same code hashes as
-//    deployments/testnet.json, under lineAfterClosing for the markets contract);
+//    deployments/testnet.json);
 // 3. copies the latest BRL price from Reflector on Stellar mainnet into its mirror;
 // 4. opens a market on where USD/BRL goes next, with no line yet, and three players bet on
 //    hidden picks;
@@ -31,7 +31,7 @@ const dep = JSON.parse(readFileSync(new URL("../deployments/testnet.json", impor
 const CURRENCY = process.env.CURRENCY ?? "BRL";
 const PAIR = pairOf(CURRENCY);
 const FEE_BPS = 200;
-const WASM = (dep.lineAfterClosing ?? dep).marketsWasmHash;
+const WASM = dep.marketsWasmHash;
 const LENGTH = 2 * RESOLUTION; // from the line to the result
 const START = 100n * UNIT; // what each player begins with
 const tty = process.stdout.isTTY;
@@ -78,7 +78,7 @@ async function main() {
   note("deploy_markets", marketsTx);
   Object.assign(run.contracts, { token, mirror, markets, marketsWasmHash: WASM, mirrorWasmHash: dep.mirrorWasmHash });
   say(`mirror oracle    ${mirror}`);
-  say(`markets contract ${markets} ${WASM === dep.marketsWasmHash ? "" : dim("(this branch's WASM, not the live one)")}`);
+  say(`markets contract ${markets}`);
 
   step(`3. Today's ${PAIR} rate, from Reflector on Stellar mainnet`);
   const now0 = (Date.now() / 1000) | 0;
