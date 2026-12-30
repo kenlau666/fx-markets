@@ -10,7 +10,7 @@ import type { Wallet } from "./wallet.ts";
 const { Ticket } = await load<typeof import("./Ticket")>("Ticket.tsx");
 const { MyBets } = await load<typeof import("./MyBets")>("MyBets.tsx");
 const { rememberPick, sawWin, unseenWin } = await load<typeof import("./picks")>("picks.ts");
-const { MARKETS } = await load<typeof import("./config")>("config.ts");
+const { contractOf } = await load<typeof import("./config")>("config.ts");
 after(close);
 
 const ME = "GAY4NXP5K2KCK6J55IL63ARL5UREAQUD7N3L2WZFIMSAL7DMI5YY2GX3";
@@ -51,7 +51,7 @@ for (const [m, word, side, stake] of [
     const seal = page.button(/^Seal my pick/);
     assert.equal(seal.textContent, `Seal my pick and bet $${stake}`);
     await page.press(seal);
-    assert.deepEqual(sent, [{ contract: MARKETS, user: ME, market: m.id, side, stake: stake * UNIT }]);
+    assert.deepEqual(sent, [{ contract: contractOf(m.id), user: ME, market: m.id, side, stake: stake * UNIT }]);
     assert.match(page.text(), /Your pick is sealed/);
     await page.leave();
   });
@@ -88,7 +88,7 @@ test("anyone can record the starting price once it is on testnet", async () => {
   await page.leave();
   page = await at(now - 100);
   await page.press(page.button(/^Record it now/));
-  assert.deepEqual(calls, [[MARKETS, ME, 9]]);
+  assert.deepEqual(calls, [[contractOf(9), ME, 9]]);
   await page.leave();
 });
 
