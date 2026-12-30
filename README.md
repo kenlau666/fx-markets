@@ -8,12 +8,12 @@
 
 [![Play the video: a crowd of eyeballs copying someone's public bet](docs/video.jpg)](https://kenlau666.github.io/fx-markets/#video)
 
-![The app's home page: a quick round to bet on now, and every open market below it, each with its rate and the line](docs/market.jpg)
+![The app's home page: a quick round to bet on now, and every open market below it, each with its latest rate](docs/market.jpg)
 
 <p>
   <img src="docs/sealed.jpg" width="190" alt="Your pick is sealed: the app shows the encrypted text that everyone else sees">
   <img src="docs/opened.jpg" width="400" alt="After betting closes, the envelopes open and show how the pool split">
-  <img src="docs/won.jpg" width="250" alt="You won $14.70: the payout has already arrived">
+  <img src="docs/won.jpg" width="250" alt="You won $9.80: the payout has already arrived">
 </p>
 
 *The app on testnet: the open markets, a pick being sealed on a phone, the picks after betting closed, and a payout. The players are our own test accounts.*
