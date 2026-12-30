@@ -4,7 +4,8 @@ import deployment from "../../deployments/testnet.json";
 export const MARKETS = deployment.markets;
 /** Reads markets and bets from the contract they are on: this one, or the one it replaced. */
 export const chain = marketsOf(deployment);
-export const { contractOf } = chain;
+/** Markets below FIRST_MARKET are on the contract that this one replaced. */
+export const { contractOf, firstMarket: FIRST_MARKET } = chain;
 /** Both, if there are two. */
 export const CONTRACTS = [...new Set([MARKETS, contractOf(0)])];
 export const FAUCET = deployment.faucet.contract;

@@ -2,7 +2,7 @@
 import {
   type Market, TESTNET, assetScVal, dueAt, read, toRate, u64,
 } from "@fx-markets/client";
-import { CURRENCIES, FEE_BPS, KEEPER, MIRROR, chain, contractOf } from "./config";
+import { CURRENCIES, FEE_BPS, FIRST_MARKET, KEEPER, MIRROR, chain, contractOf } from "./config";
 import { type HouseMoney, findHouseMoney } from "./house";
 import type { History } from "./rates";
 import { type TrackRecord, latestBets, trackRecord } from "./record";
@@ -45,6 +45,7 @@ export async function loadWorld(me: string | null): Promise<World> {
     ready: new Set(ready.map((m) => m.id)),
     mine: mine.reverse(),
     loadedAt,
+    firstMarket: FIRST_MARKET,
   };
 }
 

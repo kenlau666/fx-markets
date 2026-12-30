@@ -290,6 +290,7 @@ export function marketsOf({ markets, firstMarket = 0, previous }) {
     (await Promise.all(contracts.map(({ contract }) => load(contract, refs.filter((r) => contractOf(idOf(r)) === contract))))).flat();
   return {
     contractOf,
+    firstMarket,
     /** @param {number[]} ids */
     loadMarkets: (ids) => fromEach(ids, (id) => id, loadMarkets),
     /** @param {{ marketId: number, id: number }[]} refs */

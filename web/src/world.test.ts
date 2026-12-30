@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Market, PRICE_LAG, SETTLE_DELAY, UNIT, toOraclePrice } from "@fx-markets/client";
 import { gap, rate } from "./format.ts";
-import { type World, canSettle, crowdOf, isBusy, keeperOnTime, openMarkets, quickMarket, strangersMarkets } from "./world.ts";
+import { type World, canSettle, closedMarkets, crowdOf, isBusy, keeperOnTime, openMarkets, quickMarket, strangersMarkets } from "./world.ts";
 
 const NOW = 1_800_000_000;
 const market = (more: Partial<Market>): Market => ({
@@ -24,6 +24,15 @@ test("a stranger's market never comes before ours, however soon it settles", () 
   assert.deepEqual(ids(strangersMarkets(w, NOW)), [2]);
   const absurd = world([market({ strike: toOraclePrice(9, "BRL") }), market({ id: 2, bets: 0 })], []);
   assert.deepEqual(ids(strangersMarkets(absurd, NOW)), []);
+});
+
+test("markets on the replaced contract are no longer offered, but their results still show", () => {
+  const later = { strike: 0n, lineAt: NOW + 3900 };
+  const w = world([market({ id: 1 }), market({ id: 2 }), quick(300, { id: 3 }), quick(-300, { id: 4 }), market({ id: 1000, ...later })], [1, 3, 4, 1000], { firstMarket: 1000 });
+  assert.deepEqual(ids(openMarkets(w, NOW)), [1000]);
+  assert.deepEqual(ids(strangersMarkets(w, NOW)), []);
+  assert.equal(quickMarket(w, NOW), undefined);
+  assert.deepEqual(ids(closedMarkets(w, NOW)), [4]);
 });
 
 test("the quick market on offer is ours, open, and leaves time to bet", () => {

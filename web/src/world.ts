@@ -22,14 +22,17 @@ export interface World {
   /** This account's bets, newest first. */
   mine: Bet[];
   loadedAt: number;
+  /** Markets below this number are on the contract that this one replaced. */
+  firstMarket?: number;
 }
 
-const isOpen = (m: Market, now: number) => m.outcome === "Pending" && now < m.closeAt;
+/** Old markets keep their page and stay in "My bets", but we don't send anyone new to them: their rules favour late bets. */
+const isOpen = (w: World, m: Market, now: number) => m.outcome === "Pending" && now < m.closeAt && m.id >= (w.firstMarket ?? 0);
 
 /** Our longer markets still taking bets, soonest first. */
 export const openMarkets = (w: World, now: number): Market[] =>
   [...w.markets.values()]
-    .filter((m) => isOpen(m, now) && w.house.has(m.id) && !isQuick(m))
+    .filter((m) => isOpen(w, m, now) && w.house.has(m.id) && !isQuick(m))
     .sort((a, b) => a.settleAt - b.settleAt);
 
 /**
@@ -41,7 +44,7 @@ export const strangersMarkets = (w: World, now: number): Market[] =>
     .filter((m) => {
       const [spot, line] = [w.spots[m.currency], lineOf(m)];
       const absurd = !spot || (line !== null && Math.abs(line / spot.rate - 1) >= 0.1);
-      return isOpen(m, now) && m.bets > 0 && !w.house.has(m.id) && !absurd;
+      return isOpen(w, m, now) && m.bets > 0 && !w.house.has(m.id) && !absurd;
     })
     .sort((a, b) => a.settleAt - b.settleAt);
 
@@ -71,7 +74,7 @@ export function keeperOnTime(w: World): boolean {
 export function quickMarket(w: World, now: number): Market | undefined {
   if (!keeperOnTime(w)) return undefined;
   return [...w.markets.values()]
-    .filter((m) => isQuick(m) && w.house.has(m.id) && isOpen(m, now) && m.closeAt - now >= QUICK_MIN_LEFT)
+    .filter((m) => isQuick(m) && w.house.has(m.id) && isOpen(w, m, now) && m.closeAt - now >= QUICK_MIN_LEFT)
     .sort((a, b) => a.closeAt - b.closeAt)[0];
 }
 
