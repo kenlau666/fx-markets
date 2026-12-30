@@ -170,6 +170,7 @@ async function settle(mirrorAt) {
         if (onlyRefund(m, reason(e), now())) refunds.add(m.id);
         throw e;
       });
+      m.outcome = value[0]; // so that no later step in this pass asks for its line
       console.log(`settled #${m.id} ${m.currency}: ${value[0]}  tx ${tx}`);
     });
   }
