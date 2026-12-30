@@ -4,9 +4,9 @@ import { FEE_BPS } from "./config";
 import { winInWords } from "./win-text";
 
 /** Opens the device's own share sheet, or copies the text and link where there is none. */
-export function ShareWin({ market, bet, className }: { market: Market; bet: Bet; className?: string }) {
+export function ShareWin({ market, bets, className }: { market: Market; bets: Bet[]; className?: string }) {
   const [state, setState] = useState<"ready" | "copied" | "refused">("ready");
-  const text = winInWords(market, bet, FEE_BPS);
+  const text = winInWords(market, bets, FEE_BPS);
   if (!text) return null;
   const url = `${location.origin}${location.pathname}#market-${market.id}`;
   const share = async () => {

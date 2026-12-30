@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Market, SETTLE_DELAY, UNIT, toOraclePrice } from "@fx-markets/client";
+import { type Market, PRICE_LAG, SETTLE_DELAY, UNIT, toOraclePrice } from "@fx-markets/client";
 import { gap, rate } from "./format.ts";
 import { type World, canSettle, crowdOf, isBusy, keeperOnTime, openMarkets, quickMarket, strangersMarkets } from "./world.ts";
 
@@ -59,6 +59,18 @@ test("the app refreshes faster when something is about to happen", () => {
   assert.equal(isBusy(world([quick(-60)], [9]), NOW), true);
   assert.equal(isBusy(world([quick(-730)], [9]), NOW), true); // due to settle
   assert.equal(isBusy(world([quick(60)], []), NOW), false);
+});
+
+test("a market whose line comes later is refreshed for its start, and falls due sooner", () => {
+  const m = market({ strike: 0n, closeAt: NOW - 400, lineAt: NOW - 100, settleAt: NOW + 500, records: 1 });
+  assert.equal(isBusy(world([m], [1]), NOW), true); // its starting price is on the way
+  assert.equal(isBusy(world([{ ...m, strike: 1n }], [1]), NOW), false);
+  assert.equal(isBusy(world([{ ...m, strike: 1n }], [1]), NOW + 510), true);
+  const due = { ...m, settleAt: NOW - PRICE_LAG };
+  assert.equal(canSettle(world([due], [1], { loadedAt: NOW + 29 }), due), "unknown");
+  assert.equal(canSettle(world([due], [1], { loadedAt: NOW + 30 }), due), "no");
+  // Nothing about a stranger's market without a line can be absurd yet.
+  assert.deepEqual(ids(strangersMarkets(world([market({ strike: 0n, lineAt: NOW + 3900 })], []), NOW)), [1]);
 });
 
 test("the crowd leaves out the house, and waits for every pick", () => {

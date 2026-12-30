@@ -37,6 +37,10 @@
     "ETH",
     "XLM"
   ],
+  "lineAfterClosing": {
+    "marketsWasmHash": "f542210f11744448de087951e5497e159e5e3ea9fc50553182fadf3672fd8df6",
+    "note": "The contract on this branch, whose markets can take their line a whole price period after betting closes. Not live: only the demo deploys it, for itself"
+  },
   "retired": {
     "markets": {
       "id": "CAGLXAPSAQHGW4HHHDMNYFJ2Y72QDYM2ASCPAGCT7LEG6ICOGQVOLOZY",

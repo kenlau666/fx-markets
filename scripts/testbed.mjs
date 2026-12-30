@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { Address, Keypair, Operation, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import {
-  INCLUSION_FEE, RESOLUTION, TESTNET, UNIT, assetScVal, i128, oracleFor, rpcServer, sendAndWait, submit, u32,
+  INCLUSION_FEE, RESOLUTION, TESTNET, UNIT, assetScVal, i128, oracleFor, rpcServer, sendAndWait, submit, u32, u64,
 } from "./lib.mjs";
 
 const server = rpcServer(TESTNET);
@@ -46,13 +46,15 @@ export function deployMirror(admin, wasmHash, currencies) {
   ]);
 }
 
-export function deployMarkets(deployer, wasmHash, { token, mirror, feeBps, feeTo }) {
+/** `firstMarket` is the number of its first market. */
+export function deployMarkets(deployer, wasmHash, { token, mirror, feeBps, feeTo, firstMarket = 0 }) {
   return deploy(deployer, "markets", wasmHash, [
     new Address(token).toScVal(),
     new Address(mirror).toScVal(),
     i128(UNIT), // smallest stake
     u32(feeBps),
     new Address(feeTo).toScVal(),
+    u64(firstMarket),
   ]);
 }
 

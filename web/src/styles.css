@@ -237,6 +237,8 @@ button:disabled { cursor: default; }
 .chart-up .chart-area { fill: var(--above); }
 .chart-down .chart-line { stroke: var(--below); }
 .chart-down .chart-area { fill: var(--below); }
+.chart-plain :is(.chart-line, .spark-line) { stroke: var(--text); }
+.chart-plain .chart-area, .chart-tag.plain path, .chart-dot.plain { fill: var(--text); }
 .chart-tag text { font-size: 14px; font-weight: 750; fill: var(--on-side); font-variant-numeric: tabular-nums; }
 .chart-tag.strike path { fill: var(--text); }
 .chart-tag.above path, .chart-dot.above { fill: var(--above); }
@@ -404,7 +406,7 @@ button.side:focus-visible { outline: 5px solid var(--on-side); outline-offset: -
 
 .ticket > .late { padding: 10px 18px 0; }
 .mine-here { display: flex; flex-wrap: wrap; gap: 4px 24px; padding: 10px 18px; border-top: 2px solid var(--line); font-size: 0.95rem; }
-.steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 18px; }
+.steps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0 18px; }
 .steps li { display: grid; justify-items: start; align-content: start; gap: 8px; padding-top: 9px; border-top: 5px solid var(--line); color: var(--soft); font-size: 0.925rem; line-height: 1.4; }
 .steps .done { color: var(--text); border-color: var(--wax); }
 .steps .now { color: var(--text); border-image: repeating-linear-gradient(110deg, var(--wax-light) 0 8px, var(--line) 8px 16px) 5; }
@@ -625,7 +627,7 @@ footer p { max-width: 90ch; }
   .side:has(.stamp) { padding-bottom: 58px; }
   .ticket-more { grid-template-columns: minmax(0, 1fr); padding: 14px 12px; }
   .ticket-more > .hint { font-size: 0.8rem; line-height: 1.4; }
-  .steps { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .steps { grid-auto-flow: row; gap: 0; }
   .steps li { padding: 4px 0 12px 12px; border-top: 0; border-left: 5px solid var(--line); }
   .steps .done { border-color: var(--wax); }
   .pool-notes, .mine-here { padding-inline: 12px; }

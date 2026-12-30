@@ -7,7 +7,8 @@ interface Props {
   currency: string;
   /** Null while loading. */
   points: Point[] | null;
-  strike: number;
+  /** The line, or null while there is none. */
+  strike: number | null;
   /** Times worth marking if they fall inside the chart. */
   marks: { at: number; label: string }[];
 }
@@ -17,7 +18,7 @@ const GAP_SECONDS = 1800; // a longer hole in the data is drawn as a hole
 const TICK_HOURS = 6;
 const TAG_HEIGHT = 26;
 
-/** The last 24 hours against the line people are betting on. */
+/** The last 24 hours, against the line people are betting on once there is one. */
 export function PriceChart({ currency, points, strike, marks }: Props) {
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -41,8 +42,8 @@ export function PriceChart({ currency, points, strike, marks }: Props) {
 
   const start = points[0].at;
   const rates = points.map((p) => p.rate);
-  const [low, high] = [Math.min(strike, ...rates), Math.max(strike, ...rates)];
-  const margin = (high - low || strike * 0.001) * 0.18;
+  const [low, high] = [Math.min(strike ?? last.rate, ...rates), Math.max(strike ?? last.rate, ...rates)];
+  const margin = (high - low || last.rate * 0.001) * 0.18;
   const right = width - PAD.right;
   const bottom = height - PAD.bottom;
   const x = (at: number) => PAD.left + ((at - start) / Math.max(1, last.at - start)) * (right - PAD.left);
@@ -51,15 +52,17 @@ export function PriceChart({ currency, points, strike, marks }: Props) {
   const line = points
     .map((p, i) => `${i && p.at - points[i - 1].at <= GAP_SECONDS ? "L" : "M"}${x(p.at).toFixed(1)} ${y(p.rate).toFixed(1)}`)
     .join("");
-  const area = `M${x(start)} ${y(strike)}L${line.slice(1).replaceAll("M", "L")}L${x(last.at)} ${y(strike)}Z`;
+  const base = strike === null ? bottom : y(strike);
+  const area = `M${x(start)} ${base}L${line.slice(1).replaceAll("M", "L")}L${x(last.at)} ${base}Z`;
   const firstTick = Math.ceil(start / (TICK_HOURS * 3600)) * TICK_HOURS * 3600;
   const ticks = [0, 1, 2, 3, 4].map((i) => firstTick + i * TICK_HOURS * 3600).filter((t) => t <= last.at);
 
   // Keep the two tags apart when the rate sits on the line.
-  const above = last.rate >= strike;
-  const overlap = Math.max(0, TAG_HEIGHT + 2 - Math.abs(y(last.rate) - y(strike))) / 2;
+  const above = strike === null || last.rate >= strike;
+  const side = strike === null ? "plain" : above ? "above" : "below";
+  const overlap = strike === null ? 0 : Math.max(0, TAG_HEIGHT + 2 - Math.abs(y(last.rate) - base)) / 2;
   const rateTag = y(last.rate) + (above ? -overlap : overlap);
-  const lineTag = y(strike) + (above ? overlap : -overlap);
+  const lineTag = base + (above ? overlap : -overlap);
 
   const inside = marks.filter((m) => m.at > start && m.at <= last.at);
 
@@ -73,11 +76,11 @@ export function PriceChart({ currency, points, strike, marks }: Props) {
     <div className="chart" ref={box} onPointerMove={pick} onPointerDown={pick} onPointerLeave={() => setHovered(null)}>
       <svg
         width={width} height={height} role="img"
-        aria-label={`${pairOf(currency)} over the last 24 hours: from ${rate(points[0].rate)} to ${rate(last.rate)}, between ${rate(Math.min(...rates))} and ${rate(Math.max(...rates))}. The line is ${rate(strike)}.`}
+        aria-label={`${pairOf(currency)} over the last 24 hours: from ${rate(points[0].rate)} to ${rate(last.rate)}, between ${rate(Math.min(...rates))} and ${rate(Math.max(...rates))}. ${strike === null ? "" : `The line is ${rate(strike)}.`}`}
       >
         <defs>
-          <clipPath id={`${id}up`}><rect x="0" y="0" width={width} height={Math.max(0, y(strike))} /></clipPath>
-          <clipPath id={`${id}down`}><rect x="0" y={y(strike)} width={width} height={height} /></clipPath>
+          <clipPath id={`${id}up`}><rect x="0" y="0" width={width} height={Math.max(0, base)} /></clipPath>
+          <clipPath id={`${id}down`}><rect x="0" y={base} width={width} height={height} /></clipPath>
         </defs>
         {ticks.map((t) => (
           <g key={t}>
@@ -91,23 +94,26 @@ export function PriceChart({ currency, points, strike, marks }: Props) {
             <text className="chart-tick" x={x(m.at) - 6} y={PAD.top + 10 + (inside.length - 1 - i) * 18} textAnchor="end">{m.label}</text>
           </g>
         ))}
-        {(["up", "down"] as const).map((half) => (
-          <g key={half} className={`chart-${half}`} clipPath={`url(#${id}${half})`}>
+        {(strike === null ? ["plain"] as const : ["up", "down"] as const).map((half) => (
+          <g key={half} className={`chart-${half}`} clipPath={half === "plain" ? undefined : `url(#${id}${half})`}>
             <path className="chart-area" d={area} />
             <path key={`${currency}${strike}`} className="chart-line" d={line} pathLength={1} />
           </g>
         ))}
-        <line className="chart-strike" x1={PAD.left} x2={right} y1={y(strike)} y2={y(strike)} />
-
-        <g className="chart-tag strike" transform={`translate(${right + 10} ${lineTag})`}>
-          <path d={`M-9 0L0 ${-TAG_HEIGHT / 2}H78V${TAG_HEIGHT / 2}H0Z`} />
-          <text x="36" y="5" textAnchor="middle">{rate(strike)}</text>
-        </g>
-        <g className={`chart-tag ${above ? "above" : "below"}`} transform={`translate(${right + 10} ${rateTag})`}>
+        {strike !== null && (
+          <>
+            <line className="chart-strike" x1={PAD.left} x2={right} y1={base} y2={base} />
+            <g className="chart-tag strike" transform={`translate(${right + 10} ${lineTag})`}>
+              <path d={`M-9 0L0 ${-TAG_HEIGHT / 2}H78V${TAG_HEIGHT / 2}H0Z`} />
+              <text x="36" y="5" textAnchor="middle">{rate(strike)}</text>
+            </g>
+          </>
+        )}
+        <g className={`chart-tag ${side}`} transform={`translate(${right + 10} ${rateTag})`}>
           <path d={`M-9 0L0 ${-TAG_HEIGHT / 2}H78V${TAG_HEIGHT / 2}H0Z`} />
           <text x="36" y="5" textAnchor="middle">{rate(last.rate)}</text>
         </g>
-        <g className={`chart-dot ${above ? "above" : "below"}`} transform={`translate(${x(last.at)} ${y(last.rate)})`}>
+        <g className={`chart-dot ${side}`} transform={`translate(${x(last.at)} ${y(last.rate)})`}>
           <circle className="pulse" r="5" />
           <circle r="5" />
         </g>

@@ -1,5 +1,5 @@
 // How far a bet has come, for the line that shows it: approve, sealed, picks open, paid.
-import { type Market, SEAL_MARGIN, SETTLE_DELAY } from "@fx-markets/client";
+import { type Market, SEAL_MARGIN, dueAt } from "@fx-markets/client";
 import type { BetState } from "./bet-state";
 import type { Sealing, SealingState } from "./sealing";
 
@@ -10,8 +10,8 @@ export interface Progress {
   end?: "paid" | "back" | "lost" | "owed" | "failed" | "unsure";
 }
 
-/** Winners are paid within a minute or so of the market settling. */
-export const PAID_AFTER = SETTLE_DELAY + 60;
+/** When winners should have their money: within a minute or so of the market settling. */
+export const paidAt = (m: Pick<Market, "lineAt" | "settleAt">) => dueAt(m) + 60;
 
 /** A bet that is on the chain. */
 export function betProgress(m: Pick<Market, "closeAt">, state: BetState, now: number): Progress {

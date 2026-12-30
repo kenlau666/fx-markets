@@ -34,7 +34,7 @@ const sdkNames: Plugin = {
 
 /** The client's functions that a test replaces, by name. The rest stay real. Set them before loading what uses them. */
 export const standIns: Partial<Record<(typeof REPLACEABLE)[number], (...args: any[]) => unknown>> = {};
-const REPLACEABLE = ["placeBet", "invoke", "read", "rpcServer", "sendAndWait"] as const;
+const REPLACEABLE = ["placeBet", "setLine", "invoke", "read", "rpcServer", "sendAndWait"] as const;
 const CLIENT = "@fx-markets/client";
 Object.assign(globalThis, { standIns });
 const clientStandIns: Plugin = {

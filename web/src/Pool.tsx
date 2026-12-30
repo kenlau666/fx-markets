@@ -7,6 +7,7 @@ import { crowdOf } from "./market";
 import { rememberedPick } from "./picks";
 import type { ShownBet } from "./use-bets";
 import type { Opening } from "./use-opening";
+import { sideOf } from "./words";
 
 const SHOWN = 12;
 
@@ -27,7 +28,7 @@ export function Pool({ market: m, opening, arrived, me, now, chosen, choose }: {
             <button aria-expanded={chosen === b.id} onClick={() => choose(chosen === b.id ? null : b.id)}>
               <Envelope state={b.side ? "open" : "sealed"} place={b.side && placeOf(b.side, m.currency)} seed={b.sealed} />
               <strong>{dollars(b.stake)}</strong> <span>{nameOf(b.user, me)}</span>
-              <span className="sr">{b.side ? `picked ${placeOf(b.side, m.currency)}` : "sealed pick"}</span>
+              <span className="sr">{b.side ? `picked ${sideOf(m, placeOf(b.side, m.currency))}` : "sealed pick"}</span>
               {!running && <Result market={m} bet={b} now={now} />}
             </button>
           </li>
@@ -58,7 +59,7 @@ export function Split({ market: m, opening, now }: { market: Market; opening: Op
         <>
           <span className="split-side above" style={{ width: share(above) }} />
           <span className="split-side below" style={{ width: share(below) }} />
-          <p className="sr">{dollars(above)} above, {dollars(below)} below</p>
+          <p className="sr">{dollars(above)} {sideOf(m, "above")}, {dollars(below)} {sideOf(m, "below")}</p>
         </>
       )}
     </div>
@@ -85,8 +86,8 @@ export function PoolNotes({ market: m, opening, me, now, chosen }: {
       {detail && <OnChain market={m} bet={detail} mine={detail.user === me} />}
       {crowd && (
         <p className="hint">
-          Without the house's money: {crowd.people} accounts put {dollars(crowd.above)} on
-          above and {dollars(crowd.below)} on below, and none of them could see the others' picks.
+          Without the house's money: {crowd.people} accounts put {dollars(crowd.above)} on{" "}
+          {sideOf(m, "above")} and {dollars(crowd.below)} on {sideOf(m, "below")}, and none of them could see the others' picks.
         </p>
       )}
       {house && (
@@ -116,9 +117,9 @@ function OnChain({ market, bet, mine }: { market: Market; bet: ShownBet; mine: b
       <dl>
         <div><dt>Account</dt><dd><a href={accountUrl(bet.user)}>{shorten(bet.user)}</a>{bet.user !== KEEPER && <> · <a href={`#record-${bet.user}`}>Track record</a></>}</dd></div>
         <div><dt>Stake</dt><dd>{dollars(bet.stake)}</dd></div>
-        <div><dt>Pick</dt><dd>{bet.side ? placeOf(bet.side, market.currency) : <code>{body.slice(-132)}</code>}</dd></div>
+        <div><dt>Pick</dt><dd>{bet.side ? sideOf(market, placeOf(bet.side, market.currency)) : <code>{body.slice(-132)}</code>}</dd></div>
       </dl>
-      {remembered && <p className="hint">You picked {placeOf(remembered, market.currency)}. That is stored in this browser and nowhere else.</p>}
+      {remembered && <p className="hint">You picked {sideOf(market, placeOf(remembered, market.currency))}. That is stored in this browser and nowhere else.</p>}
     </div>
   );
 }

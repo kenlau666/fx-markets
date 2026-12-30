@@ -36,8 +36,8 @@ export interface TrackRecord {
   /** The longer markets. This is the record. */
   longer: Score;
   /**
-   * Quick markets, kept apart. One settles every ten minutes, and the side the rate is on just
-   * before betting closes usually wins, so a bot can win dozens a day with no view at all.
+   * Quick markets, kept apart. One settles every ten minutes, too often for a record of them to
+   * mean much, and on those with a line set at the opening, betting late usually won.
    */
   quick: Score;
   /**

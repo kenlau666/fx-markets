@@ -1,12 +1,14 @@
-import { type Market, SETTLE_DELAY, isQuick, pairOf, placeOf, strikeRate } from "@fx-markets/client";
+import { type Market, isQuick, lineComesLater, placeOf } from "@fx-markets/client";
 import { ActivityFeed } from "./ActivityFeed";
 import type { ViewProps } from "./App";
 import { FEE_BPS } from "./config";
-import { clock, countdown, day, rate, shortTime } from "./format";
+import { clock, countdown, day, shortTime } from "./format";
 import { closedMarkets, openMarkets, quickMarket, strangersMarkets } from "./market";
 import { PriceChart } from "./PriceChart";
+import { paidAt } from "./progress";
 import type { Point } from "./rates";
 import { Arrow, Ticket } from "./Ticket";
+import { lineOf, question } from "./words";
 
 const PAST_SHOWN = 4;
 
@@ -55,16 +57,21 @@ function MarketPage({ market: m, open, past, points, ...props }: Omit<ViewProps,
             ))}
           </nav>
           <PriceChart
-            currency={m.currency} points={points} strike={strikeRate(m)}
-            marks={[{ at: m.closeAt, label: "Betting closed" }, { at: m.settleAt, label: "Settlement time" }]}
+            currency={m.currency} points={points} strike={lineOf(m)}
+            marks={[
+              { at: m.closeAt, label: "Betting closed" },
+              ...(lineComesLater(m) ? [{ at: m.lineAt!, label: "Start" }, { at: m.settleAt, label: "End" }] : [{ at: m.settleAt, label: "Settlement time" }]),
+            ]}
           />
           <details className="rules">
             <summary>What stays secret, who gets paid, and when to bet</summary>
             <div>
               <p><strong>Hidden until betting closes:</strong> which way you bet, and how the pool splits. Your device locks your pick with a key that doesn't exist yet. An independent network called drand publishes it half a minute after betting closes.</p>
-              <p><strong>Public from the start:</strong> your account, your stake, and when you bet. So bet early: if the rate is far from the line when you bet, your side is easy to guess.</p>
+              <p><strong>Public from the start:</strong> your account, your stake, and when you bet. {lineComesLater(m)
+                ? "None of it says which side you are on: the round starts from a price that isn't out yet."
+                : "So bet early: if the rate is far from the line when you bet, your side is easy to guess."}</p>
               <p><strong>If you win:</strong> your stake comes back, plus a share of the losing stakes as big as your share of the winning side. We keep {FEE_BPS / 100}% of the winnings, never of your stake. Payouts arrive by themselves.</p>
-              <p><strong>If you lose:</strong> your stake goes to the winners. If nobody picked the right side, or it ends exactly on the line, everyone gets their stake back.</p>
+              <p><strong>If you lose:</strong> your stake goes to the winners. If nobody picked the right side, {lineComesLater(m) ? "it ends exactly where it started, or a price never comes" : "or it ends exactly on the line"}, everyone gets their stake back.</p>
             </div>
           </details>
         </div>
@@ -76,12 +83,11 @@ function MarketPage({ market: m, open, past, points, ...props }: Omit<ViewProps,
 
 /** The way to the round in play now, from any other market. */
 function QuickStrip({ market: m, now }: { market: Market; now: number }) {
-  const paid = m.settleAt + SETTLE_DELAY + 60;
   return (
     <a className="quick strip" href={`#market-${m.id}`}>
       <strong className="flash">Quick round</strong>
       <span>
-        {pairOf(m.currency)} above or below {rate(strikeRate(m))}. Bet within {countdown(m.closeAt - now)}, see who won in about {Math.ceil((paid - now) / 60)} minutes.
+        {question(m)} Bet within {countdown(m.closeAt - now)}, see who won in about {Math.ceil((paidAt(m) - now) / 60)} minutes.
       </span>
       <span className="button primary">Play</span>
     </a>

@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { scValToNative } from "@stellar/stellar-sdk";
 import {
-  OPEN_WINDOW, UNIT, claimsOpen, commitmentHash, marketParams, openSeal, oracleFor, pairOf, payoutOf, placeOf, pricesIn, rateDecimals, roundRate, sealPick,
-  drandKey, sealRound, sideAt, toOraclePrice, toRate,
+  OPEN_WINDOW, PRICE_LAG, SETTLE_DELAY, UNIT, claimsOpen, commitmentHash, dueAt, isQuick, marketParams, marketsOf, openSeal, oracleFor, pairOf, payoutOf, placeOf, pricesIn, rateDecimals, roundRate, sealPick,
+  drandKey, sealRound, settlesFrom, sideAt, toOraclePrice, toRate,
 } from "./index.mjs";
 
 const bet = {
@@ -50,6 +50,16 @@ test("both sides seal to the same length", async () => {
 test("market terms are encoded with keys in byte order", () => {
   const v = marketParams({ currency: "BRL", strike: 5n, closeAt: 300, settleAt: 900, records: 3, minRecords: 2 });
   const keys = Object.keys(scValToNative(v)); // in encoded order
+  assert.deepEqual(keys, [...keys].sort());
+});
+
+test("a time for the line is only sent to a contract that knows about it", () => {
+  const terms = { currency: "BRL", strike: 0n, closeAt: 250, settleAt: 900, records: 1, minRecords: 1 };
+  const sent = (more) => scValToNative(marketParams({ ...terms, ...more }));
+  assert.equal("line_at" in sent({}), false); // the live contract would refuse the field
+  assert.equal(sent({ lineAt: 300 }).line_at, 300n);
+  assert.equal(sent({ lineAt: null, strike: 5n }).line_at, null);
+  const keys = Object.keys(sent({ lineAt: 300 }));
   assert.deepEqual(keys, [...keys].sort());
 });
 
@@ -106,4 +116,30 @@ test("a stronger currency ends below its line, and a stronger coin above", () =>
     assert.equal(placeOf(end > line ? "Stronger" : "Weaker", code), "above");
   }
   assert.notEqual(oracleFor("BRL"), oracleFor("BTC"));
+});
+
+const TIMES = { records: 1, closeAt: 1_800_000_000, lineAt: 1_800_000_300, settleAt: 1_800_000_900 };
+
+test("a quick market takes its line five minutes after closing and settles ten minutes later", () => {
+  assert.equal(isQuick(TIMES), true);
+  assert.equal(isQuick({ ...TIMES, records: 6 }), false);
+  assert.equal(isQuick({ ...TIMES, closeAt: TIMES.closeAt - 300 }), false);
+  assert.equal(isQuick({ ...TIMES, settleAt: TIMES.settleAt + 300 }), false);
+  // On the first contract, which has no such line, betting closed two minutes before the result.
+  assert.equal(isQuick({ records: 1, closeAt: 1_800_000_780, settleAt: 1_800_000_900 }), true);
+  assert.equal(isQuick({ records: 1, closeAt: 1_800_000_600, settleAt: 1_800_000_900 }), false);
+});
+
+test("only the first contract always waits ten minutes to settle", () => {
+  const { settleAt } = TIMES;
+  assert.deepEqual([settlesFrom({ settleAt }), dueAt({ settleAt })], [settleAt + SETTLE_DELAY, settleAt + SETTLE_DELAY]);
+  for (const lineAt of [TIMES.lineAt, null]) {
+    assert.deepEqual([settlesFrom({ settleAt, lineAt }), dueAt({ settleAt, lineAt })], [settleAt, settleAt + PRICE_LAG]);
+  }
+});
+
+test("a market's number says which contract it is on", () => {
+  const both = marketsOf({ markets: "NEW", firstMarket: 1000, previous: { markets: "OLD" } });
+  assert.deepEqual([0, 999, 1000, 5000].map(both.contractOf), ["OLD", "OLD", "NEW", "NEW"]);
+  assert.equal(marketsOf({ markets: "ONLY" }).contractOf(3), "ONLY");
 });

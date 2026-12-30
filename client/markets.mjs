@@ -1,6 +1,6 @@
 // The markets contract: encoding its arguments, reading its storage, working out payouts.
 import { xdr } from "@stellar/stellar-sdk";
-import { CHANGED_NOTHING, TESTNET, address, i128, invoke, invokeWithSpare, readEntries, sendAgain, symbol, u32, u64 } from "./stellar.mjs";
+import { CHANGED_NOTHING, TESTNET, address, i128, invoke, invokeWithSpare, read, readEntries, sendAgain, symbol, u32, u64 } from "./stellar.mjs";
 import { Buffer } from "buffer";
 import { openSeal, sealPick } from "./seal.mjs";
 
@@ -35,18 +35,22 @@ export const MARKET_ERRORS = /** @type {Record<number, string>} */ ({
   109: "This pick is already open.",
   110: "That is not the pick that was bet.",
   111: "It is too late to open this pick.",
-  112: "The settlement price isn't ready yet.",
+  112: "That price isn't ready yet.",
   113: "This market has already settled.",
   114: "This market hasn't settled yet.",
   115: "Some picks are still being opened. Payouts start when they all are.",
   116: "This bet lost, so there is nothing to claim.",
   117: "This bet was already paid.",
+  118: "The line is already set.",
 });
 
 /**
  * @typedef {object} Terms
  * @property {string} currency
- * @property {bigint} strike     Oracle units: USD per 1 unit of the currency, 14 decimals.
+ * @property {bigint} strike     The line, in oracle units: USD per 1 unit of the currency, 14 decimals.
+ *                               0 while a market with `lineAt` still waits for it.
+ * @property {number | null} [lineAt] Unix seconds: the oracle's price then, after betting closes, is the
+ *                               line. Null if the strike is. Missing on the first contract, which only has strikes.
  * @property {number} closeAt    Unix seconds.
  * @property {number} settleAt   Unix seconds, a multiple of RESOLUTION.
  * @property {number} records    Oracle periods averaged.
@@ -83,6 +87,7 @@ export function marketParams(t) {
     twap_records: u32(t.records),
     min_records: u32(t.minRecords),
   };
+  if (t.lineAt !== undefined) fields.line_at = t.lineAt === null ? xdr.ScVal.scvVoid() : u64(t.lineAt);
   // A struct is encoded as a map whose keys must be in byte order.
   return xdr.ScVal.scvMap(
     Object.keys(fields)
@@ -106,7 +111,8 @@ export async function loadMarkets(contract, ids) {
       ? {
           id: ids[i],
           currency: String(m.params.currency),
-          strike: BigInt(m.params.strike),
+          strike: BigInt(m.line ?? m.params.strike),
+          lineAt: m.params.line_at === undefined || m.params.line_at === null ? m.params.line_at : Number(m.params.line_at),
           closeAt: Number(m.params.close_at),
           settleAt: Number(m.params.settle_at),
           records: m.params.twap_records,
@@ -221,6 +227,28 @@ export async function openBet(contract, signer, bet) {
   return { side, hash };
 }
 
+/**
+ * Store the oracle's price at `lineAt` as the market's line. Anyone can, from that time on.
+ * @param {string} contract @param {Signer} signer Pays the network fee. @param {number} marketId
+ */
+export const setLine = (contract, signer, marketId) => invoke(TESTNET, contract, signer, "set_line", u64(marketId));
+
+/** Does the market take its line from the oracle after betting closes? @param {Pick<Market, "lineAt">} m */
+export const lineComesLater = (m) => typeof m.lineAt === "number";
+
+/** Seconds after its time by which a price is normally on testnet, and what waits for it is done. */
+export const PRICE_LAG = 90;
+
+/**
+ * When the contract may settle a market. The first contract, whose markets have no `lineAt`,
+ * always waits; the one after it settles as soon as it has every price.
+ * @param {Pick<Market, "lineAt" | "settleAt">} m
+ */
+export const settlesFrom = (m) => m.settleAt + (m.lineAt === undefined ? SETTLE_DELAY : 0);
+
+/** When a market should have settled, if nothing is late. @param {Pick<Market, "lineAt" | "settleAt">} m */
+export const dueAt = (m) => Math.max(settlesFrom(m), m.settleAt + PRICE_LAG);
+
 /** Is the split final, so that claims can start? @param {Market} m @param {number} now Unix seconds. */
 export const claimsOpen = (m, now) =>
   m.outcome === "Void" ||
@@ -238,4 +266,44 @@ export function payoutOf(m, bet, feeBps) {
   if (bet.pick !== m.outcome) return 0n;
   const winnings = ((m.pool - winners) * bet.stake) / winners;
   return bet.stake + winnings - (winnings * BigInt(feeBps)) / 10_000n;
+}
+
+/**
+ * The markets contract in use, together with the one it replaced. Bets there still have to be
+ * settled, paid and shown. The new one numbers its markets from `firstMarket`, above the old
+ * one's, so a market's number says which contract it is on.
+ * @param {{ markets: string, firstMarket?: number, previous?: { markets: string } }} deployment
+ */
+export function marketsOf({ markets, firstMarket = 0, previous }) {
+  const contracts = [
+    ...(previous ? [{ contract: previous.markets, first: 0, end: firstMarket }] : []),
+    { contract: markets, first: firstMarket, end: Infinity },
+  ];
+  /** @param {number} marketId */
+  const contractOf = (marketId) => (previous && marketId < firstMarket ? previous.markets : markets);
+  /**
+   * Ask each contract for what it has.
+   * @template T, A
+   * @param {T[]} refs @param {(ref: T) => number} idOf @param {(contract: string, refs: T[]) => Promise<A[]>} load
+   */
+  const fromEach = async (refs, idOf, load) =>
+    (await Promise.all(contracts.map(({ contract }) => load(contract, refs.filter((r) => contractOf(idOf(r)) === contract))))).flat();
+  return {
+    contractOf,
+    /** @param {number[]} ids */
+    loadMarkets: (ids) => fromEach(ids, (id) => id, loadMarkets),
+    /** @param {{ marketId: number, id: number }[]} refs */
+    loadBets: (refs) => fromEach(refs, (r) => r.marketId, loadBets),
+    /** @param {Market} m */
+    loadMarketBets: (m) => loadMarketBets(contractOf(m.id), m),
+    /** The numbers of the newest markets on each contract. */
+    recentIds: async () => (await Promise.all(contracts.map(async ({ contract, first, end }) => {
+      const next = Math.min(end, first + Number(await read(TESTNET, contract, "market_count")));
+      const from = Math.max(first, next - RECENT_MARKETS);
+      return Array.from({ length: Math.max(0, next - from) }, (_, i) => from + i);
+    }))).flat(),
+    /** A user's latest bets on either contract, oldest first. @param {string} user @param {number} [limit] */
+    loadUserBets: async (user, limit = 300) => (await Promise.all(contracts.map(async ({ contract, end }) =>
+      (await loadUserBets(contract, user, limit)).filter((b) => b.marketId < end)))).flat().slice(-limit),
+  };
 }

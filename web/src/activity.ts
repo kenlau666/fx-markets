@@ -1,7 +1,7 @@
 // What happened on the markets contract in the last few hours, from its events.
 import { TESTNET, type Side, rpcServer } from "@fx-markets/client";
 import { type rpc, scValToNative } from "@stellar/stellar-sdk";
-import { MARKETS } from "./config";
+import { CONTRACTS } from "./config";
 
 export interface Activity {
   id: string;
@@ -23,7 +23,7 @@ const server = rpcServer(TESTNET);
 /** Newest first. */
 export async function loadActivity(): Promise<Activity[]> {
   const { sequence } = await server.getLatestLedger();
-  const filters: rpc.Api.EventFilter[] = [{ type: "contract", contractIds: [MARKETS] }];
+  const filters: rpc.Api.EventFilter[] = [{ type: "contract", contractIds: CONTRACTS }];
   const out: Activity[] = [];
   let page = await server.getEvents({ startLedger: sequence - LEDGERS, filters, limit: PAGE });
   for (let n = 1; ; n++) {

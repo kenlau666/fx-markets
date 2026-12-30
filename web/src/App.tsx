@@ -200,7 +200,7 @@ export function App() {
   const line = useLine();
   const shared = { account, balance, busy: busy !== null, act, connect, tryIt, refresh, now, history, activity };
   const win = useMemo(() => world && unseenWin(world), [world, wins]);
-  const winKey = win ? `${win.market.id}.${win.bet.id}` : null;
+  const winKey = win ? String(win.market.id) : null;
   // The announcer goes first. Once the win is up, later announcements don't take it down.
   const [celebrated, setCelebrated] = useState<string | null>(null);
   useEffect(() => {
@@ -273,7 +273,7 @@ export function App() {
         />
       )}
       {win && celebrated === winKey && (
-        <WinDialog key={winKey} {...win} onClose={() => { sawWin(win.bet); setWins(wins + 1); }} />
+        <WinDialog key={winKey} {...win} onClose={() => { sawWin(win); setWins(wins + 1); }} />
       )}
     </>
   );

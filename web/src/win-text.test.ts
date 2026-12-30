@@ -11,18 +11,29 @@ const m: Market = {
 };
 
 test("a win is put in words, less the fee", () => {
-  assert.match(winInWords(m, { stake: usd(10), pick: "Weaker" }, 200)!, /^I called USD\/BRL above 5\.65 on fx-markets and won \$19\.60 in test money\./);
+  assert.match(winInWords(m, [{ stake: usd(10), pick: "Weaker" }], 200)!, /^I called USD\/BRL above 5\.65 on fx-markets and won \$19\.60 in test money\./);
 });
 
 test("a coin that got stronger is above the line", () => {
   const coin: Market = { ...m, currency: "BTC", strike: 4_860_000_000_000_000_000n, outcome: "Stronger" };
-  assert.match(winInWords(coin, { stake: usd(20), pick: "Stronger" }, 200)!, /^I called BTC\/USD above 48,600 on fx-markets/);
+  assert.match(winInWords(coin, [{ stake: usd(20), pick: "Stronger" }], 200)!, /^I called BTC\/USD above 48,600 on fx-markets/);
 });
 
 test("nothing is said of a pick that is sealed, lost, refunded or undecided", () => {
-  assert.equal(winInWords(m, { stake: usd(10) }, 200), null);
-  assert.equal(winInWords(m, { stake: usd(10), pick: "Stronger" }, 200), null);
-  assert.equal(winInWords({ ...m, outcome: "Void" }, { stake: usd(10), pick: "Weaker" }, 200), null);
-  assert.equal(winInWords({ ...m, outcome: "Pending" }, { stake: usd(10), pick: "Weaker" }, 200), null);
-  assert.equal(winInWords({ ...m, pool: usd(20), stronger: 0n }, { stake: usd(10), pick: "Weaker" }, 200), null);
+  assert.equal(winInWords(m, [{ stake: usd(10) }], 200), null);
+  assert.equal(winInWords(m, [{ stake: usd(10), pick: "Stronger" }], 200), null);
+  assert.equal(winInWords({ ...m, outcome: "Void" }, [{ stake: usd(10), pick: "Weaker" }], 200), null);
+  assert.equal(winInWords({ ...m, outcome: "Pending" }, [{ stake: usd(10), pick: "Weaker" }], 200), null);
+  assert.equal(winInWords({ ...m, pool: usd(20), stronger: 0n }, [{ stake: usd(10), pick: "Weaker" }], 200), null);
+});
+
+test("a round that started after betting closed is called by its direction", () => {
+  const up = winInWords({ ...m, lineAt: 1 }, [{ stake: usd(10), pick: "Weaker" }], 200)!;
+  assert.match(up, /^I called USD\/BRL up on fx-markets and won \$19\.60 in test money\./);
+});
+
+test("someone who bet on both sides called nothing", () => {
+  const both = [{ stake: usd(10), pick: "Weaker" }, { stake: usd(1), pick: "Stronger" }] as const;
+  assert.equal(winInWords(m, [...both], 200), null);
+  assert.match(winInWords(m, [both[0], both[0]], 200)!, /won \$39\.20/); // two on one side are one call
 });

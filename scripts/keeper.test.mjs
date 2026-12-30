@@ -3,9 +3,9 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { scValToNative } from "@stellar/stellar-sdk";
-import { MAINNET, OPEN_WINDOW, SETTLE_DELAY, TESTNET, UNIT, VOID_AFTER, isQuick, toOraclePrice, toRate } from "@fx-markets/client";
+import { MAINNET, OPEN_WINDOW, SETTLE_DELAY, TESTNET, UNIT, VOID_AFTER, isQuick, toOraclePrice } from "@fx-markets/client";
 import {
-  betsToPay, existing, existingQuick, houseSides, isLive, nextPassIn, onlyRefund, ownMarkets, periodsToSettle, pickQuick, picksDue, quickTerms, settleDue,
+  betsToPay, existing, existingQuick, houseSides, isLive, lineDue, nextPassIn, noPrice, onlyRefund, ownMarkets, periodsToSettle, pickQuick, picksDue, quickTerms, settleDue,
   usualTerms,
 } from "./keeper.mjs";
 import { canWrite, missingPrices, relayOnce } from "./lib.mjs";
@@ -17,6 +17,9 @@ const market = (more = {}) => ({
   outcome: "Pending", pool: 50n * UNIT, bets: 2, opened: 0, stronger: 0n, weaker: 0n, settlePrice: 0n, settledAt: 0,
   ...more,
 });
+/** One on the new contract, whose line is the price an hour before it settles. @returns {any} */
+const lined = (more = {}) => market({ strike: 0n, closeAt: S - 3900, lineAt: S - 3600, ...more });
+const TIMES = { closeAt: S - 3900, lineAt: S - 3600, settleAt: S };
 /** @returns {any} */
 const bet = (more = {}) => ({ marketId: 1, id: 0, user: "G", stake: 25n * UNIT, paid: false, ...more });
 
@@ -32,6 +35,23 @@ test("a market stays live until its winners have had time to be paid", () => {
 test("a late pass fetches every period an unsettled market averages, once each", () => {
   const wanted = periodsToSettle([market(), market({ id: 2, currency: "MXN" })], S + 1000);
   assert.deepEqual(wanted.sort(), [5, 4, 3, 2, 1, 0].map((k) => S - k * 300));
+});
+
+test("it fetches the period the line is taken from, until there is a line", () => {
+  assert.deepEqual(periodsToSettle([lined({ records: 1 })], S - 3300), [S - 3600]);
+  assert.deepEqual(periodsToSettle([lined({ records: 1 })], S + 300), [S - 3600, S]);
+  assert.deepEqual(periodsToSettle([lined({ records: 1, strike: 1n })], S + 300), [S]);
+});
+
+test("the line is set once its price is on testnet, and only once", () => {
+  assert.equal(lineDue(lined(), S - 3600, S - 3560), true);
+  assert.equal(lineDue(lined(), S - 3900, S - 3560), false); // the price isn't there yet
+  assert.equal(lineDue(lined(), S - 3600, S - 3601), false); // the chain's clock may not be there yet
+  assert.equal(lineDue(lined({ strike: 1n }), S, S), false);
+  assert.equal(lineDue(lined({ bets: 0 }), S, S), false);
+  assert.equal(lineDue(lined({ outcome: "Void" }), S, S), false);
+  assert.equal(lineDue(market(), S, S), false); // the first contract has no such thing
+  assert.equal(lineDue(market({ lineAt: null }), S, S), false); // set at the opening
 });
 
 test("it doesn't fetch periods that are too new, too old or not needed", () => {
@@ -60,6 +80,12 @@ test("nothing settles before the last price is mirrored", () => {
   assert.equal(settleDue(market({ outcome: "Weaker" }), S, due), false);
 });
 
+test("the new contract settles as soon as the last price is mirrored", () => {
+  assert.equal(settleDue(lined(), S, S), true);
+  assert.equal(settleDue(lined(), S - 300, S + SETTLE_DELAY), false);
+  assert.equal(settleDue(lined(), S, S - 1), false);
+});
+
 test("only bets that are owed money and haven't had it are paid", () => {
   const m = market({ outcome: "Weaker", settledAt: S, opened: 2, stronger: 25n * UNIT, weaker: 25n * UNIT });
   const bets = [bet({ pick: "Weaker" }), bet({ id: 1, pick: "Stronger" }), bet({ id: 2, pick: "Weaker", paid: true })];
@@ -72,8 +98,8 @@ test("only bets that are owed money and haven't had it are paid", () => {
 const house = (...ids) => (/** @type {any} */ m) => (ids.includes(m.id) ? 2 : 0);
 
 test("the keeper finds its own market again, whatever terms it was opened with", () => {
-  const terms = usualTerms("BRL", 5.7, { closeAt: S - 7200, settleAt: S });
-  const old = market({ minRecords: 3 }); // other strike, closing time and minimum
+  const terms = usualTerms("BRL", { ...TIMES, closeAt: S - 7200 });
+  const old = lined({ minRecords: 3 }); // another closing time and minimum
   assert.equal(existing([old], terms, S - 7201), old);
   assert.equal(existing([market({ records: 1 })], terms, S - 7201), undefined); // another kind of market
   assert.equal(existing([market({ settleAt: S + 21_600 })], terms, S - 7201), undefined);
@@ -82,30 +108,28 @@ test("the keeper finds its own market again, whatever terms it was opened with",
 });
 
 test("new markets need every price in the window", () => {
-  const terms = usualTerms("BRL", 5.65, { closeAt: S - 3600, settleAt: S });
+  const terms = usualTerms("BRL", TIMES);
   assert.equal(terms.records, 6);
   assert.equal(terms.minRecords, 6);
+  assert.deepEqual([terms.strike, terms.lineAt], [0n, S - 3600]); // and no line until betting has closed
 });
 
 test("the keeper never backs a stranger's market, even one with the usual terms", () => {
-  const terms = usualTerms("BRL", 5.65, { closeAt: S - 3600, settleAt: S });
+  const terms = usualTerms("BRL", TIMES);
   const same = market({ ...terms, id: 5 });
   const skewed = market({ ...terms, id: 6, strike: toOraclePrice(5.67, "BRL") }); // 0.35% away: nearly decided
   assert.deepEqual(ownMarkets([same, skewed], [], house()), []);
   const mine = market({ ...terms, id: 7 });
   assert.deepEqual(ownMarkets([same, skewed, mine], [], house(7)), [mine]);
-  assert.equal(existing(ownMarkets([same, skewed, mine], [], house(7)), terms, S - 3601), mine);
+  assert.equal(existing(ownMarkets([same, skewed, mine], [], house(7)), terms, S - 3901), mine);
 });
 
 test("a market this run created is found again if betting on it failed, so there is no second one", () => {
-  const times = { closeAt: S - 3600, settleAt: S };
-  const terms = usualTerms("BRL", 5.65, times);
+  const terms = usualTerms("BRL", TIMES);
   const created = { ...terms, id: 8 };
   const onChain = market({ ...terms, id: 8, bets: 0 });
-  // The rate has moved since, so the keeper would now choose another strike.
-  const later = usualTerms("BRL", 5.72, times);
-  const stranger = market({ ...later, id: 9 });
-  assert.equal(existing(ownMarkets([stranger, onChain], [created], house()), later, S - 3601), created);
+  const stranger = market({ ...terms, id: 9 });
+  assert.equal(existing(ownMarkets([stranger, onChain], [created], house()), terms, S - 3901), created);
   // Once it has a house bet, what the chain says comes first, and it is listed once.
   assert.deepEqual(ownMarkets([stranger, onChain], [created], house(8)), [onChain]);
   // A run that starts afresh doesn't know an empty one is the keeper's.
@@ -118,6 +142,10 @@ test("the next pass is a minute away, or sooner when something falls due", () =>
   assert.equal(nextPassIn([market()], S + SETTLE_DELAY - 25), 25);
   assert.equal(nextPassIn([market({ closeAt: S })], S + 38), 5); // never a busy loop
   assert.equal(nextPassIn([market({ bets: 0 })], S + SETTLE_DELAY - 25), 60);
+  // Reflector posts a price some 24 to 44 seconds after its time.
+  assert.equal(nextPassIn([lined()], S - 3600 + 20), 25);
+  assert.equal(nextPassIn([lined({ strike: 1n })], S - 3600 + 20), 60);
+  assert.equal(nextPassIn([lined()], S + 20), 25);
 });
 
 /** Prices for the last periods, newest first, from rates given oldest first. @param {number[]} rates */
@@ -126,12 +154,9 @@ const prices = (rates, newest = S, code = "BRL") =>
 const wobble = (/** @type {number} */ rate, /** @type {number} */ size) =>
   prices(Array.from({ length: 19 }, (_, i) => rate * (1 + size * Math.sin(i))));
 
-test("a quick market uses the currency that has moved most, at its latest rate", () => {
+test("a quick market uses the currency that has moved most", () => {
   const history = { BRL: wobble(5.65, 0.0002), MXN: wobble(19.9, 0.0006), INR: wobble(93, 0.0003) };
-  const pick = pickQuick(history, S + 200);
-  assert.equal(pick?.currency, "MXN");
-  const latest = toRate(history.MXN[0].price, "MXN");
-  assert.ok(Math.abs(toRate(pick.strike, "MXN") - latest) <= 0.0005001); // rounded to 19.890
+  assert.equal(pickQuick(history, S + 200), "MXN");
 });
 
 test("a currency that stands still, or whose price is old, is never picked", () => {
@@ -141,12 +166,11 @@ test("a currency that stands still, or whose price is old, is never picked", () 
   assert.equal(pickQuick({ BRL: wobble(5.65, 0.000001) }, S), undefined);
   assert.equal(pickQuick({ BRL: wobble(5.65, 0.001) }, S + 601), undefined);
   assert.equal(pickQuick({ BRL: wobble(5.65, 0.001).slice(0, 8) }, S), undefined); // too little to go on
-  assert.equal(pickQuick({ BRL: wobble(5.65, 0.001) }, S + 600)?.currency, "BRL");
+  assert.equal(pickQuick({ BRL: wobble(5.65, 0.001) }, S + 600), "BRL");
 });
 
-test("a coin's line is a round number of dollars near its latest price", () => {
-  const coin = pickQuick({ BTC: prices(Array.from({ length: 19 }, (_, i) => 48_600 + 40 * Math.sin(i)), S, "BTC") }, S);
-  assert.ok(Math.abs(toRate(coin.strike, "BTC") - (48_600 + 40 * Math.sin(18))) < 0.051);
+test("a coin can be picked as well", () => {
+  assert.equal(pickQuick({ BTC: prices(Array.from({ length: 19 }, (_, i) => 48_600 + 40 * Math.sin(i)), S, "BTC") }, S), "BTC");
 });
 
 test("a period is written once both oracles have it, or one has kept the other waiting too long", () => {
@@ -166,20 +190,19 @@ test("a period is written once both oracles have it, or one has kept the other w
   const late = [{ coins: false, latest: sunday }, { coins: true, latest: 0 }];
   assert.equal(canWrite(sunday, late, sunday + 599), false);
   assert.equal(canWrite(sunday, late, sunday + 600), true);
-  assert.ok(240 + 60 < SETTLE_DELAY); // in time for the markets that settle on it
 });
 
 test("in quiet hours a small move is enough, but a price that rarely changes still isn't", () => {
   const quiet = wobble(19.9, 0.00003); // moves of about 0.003%, as on Christmas Eve
   const jumpy = prices(Array.from({ length: 19 }, (_, i) => 5.65 + 0.01 * (i >> 1))); // changes every other period
-  assert.equal(pickQuick({ MXN: quiet }, S)?.currency, "MXN");
-  assert.equal(pickQuick({ BRL: jumpy, MXN: quiet }, S)?.currency, "MXN");
+  assert.equal(pickQuick({ MXN: quiet }, S), "MXN");
+  assert.equal(pickQuick({ BRL: jumpy, MXN: quiet }, S), "MXN");
   assert.equal(pickQuick({ BRL: jumpy }, S), undefined);
-  assert.equal(pickQuick({ MXN: quiet, NGN: wobble(1398, 0.0003) }, S)?.currency, "NGN"); // livelier comes first
+  assert.equal(pickQuick({ MXN: quiet, NGN: wobble(1398, 0.0003) }, S), "NGN"); // livelier comes first
 });
 
 test("the keeper only takes up a quick market of its own", () => {
-  const terms = quickTerms({ currency: "MXN", strike: toOraclePrice(19.9, "MXN") }, { closeAt: S - 120, settleAt: S });
+  const terms = quickTerms("MXN", { closeAt: S - 900, lineAt: S - 600, settleAt: S });
   const m = market({ ...terms, id: 9 });
   assert.equal(isQuick(m), true);
   assert.equal(isQuick(market()), false);
@@ -321,6 +344,9 @@ test("a market without a price is left alone until its refund, unless the chain'
   assert.equal(onlyRefund(m, notReady, S + SETTLE_DELAY + 2), false);
   assert.equal(onlyRefund(m, notReady, S + SETTLE_DELAY + 61), true);
   assert.equal(onlyRefund(m, "fetch failed", S + SETTLE_DELAY + 61), false);
+  assert.equal(noPrice(notReady, S, S + 60), false);
+  assert.equal(noPrice(notReady, S, S + 61), true); // the line's price never came
+  assert.equal(noPrice("fetch failed", S, S + 61), false);
 });
 
 test("the keeper writes to the mirror that is in the deployment file, and only adds the three coins there", () => {

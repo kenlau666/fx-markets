@@ -48,6 +48,9 @@ export function clock(ts: number): string {
   return new Date(ts * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
 }
 
+/** "12:00 UTC", or the day if that is a while off. */
+export const clockOrDay = (ts: number, now: number) => (ts - now < 72_000 ? `${clock(ts)} UTC` : day(ts));
+
 /** "just now", "4 min ago", "3 h ago". */
 export function ago(seconds: number): string {
   if (seconds < 60) return "just now";

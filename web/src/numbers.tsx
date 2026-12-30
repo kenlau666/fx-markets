@@ -1,4 +1,4 @@
-import { type Market, SEAL_MARGIN, SETTLE_DELAY } from "@fx-markets/client";
+import { type Market, SEAL_MARGIN, dueAt } from "@fx-markets/client";
 import { SYMBOLS } from "./config";
 
 export function Coin({ currency }: { currency: string }) {
@@ -9,7 +9,8 @@ export function Countdown({ market: m, now }: { market: Market; now: number }) {
   const next = [
     { at: m.closeAt, label: "Betting closes in" },
     { at: m.closeAt + SEAL_MARGIN, label: "Seals open in" },
-    { at: m.settleAt + SETTLE_DELAY, label: "Settles in" },
+    ...(m.lineAt ? [{ at: m.lineAt, label: "Starts in" }, { at: m.settleAt, label: "Ends in" }] : []),
+    { at: dueAt(m), label: "Settles in" },
   ].find((s) => now < s.at);
   const left = (next?.at ?? 0) - now;
   if (m.outcome !== "Pending" || !next) return null;

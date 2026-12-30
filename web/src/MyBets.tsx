@@ -1,10 +1,10 @@
-import { type Bet, type Market, SETTLE_DELAY, TESTNET, VOID_AFTER, invoke, openBet, pairOf, placeOf, settleRate, strikeRate, u32, u64 } from "@fx-markets/client";
+import { type Bet, type Market, TESTNET, VOID_AFTER, claimsOpen, dueAt, invoke, lineComesLater, openBet, pairOf, placeOf, u32, u64 } from "@fx-markets/client";
 import type { ReactNode } from "react";
 import type { ViewProps } from "./App";
 import { type BetState, betState } from "./bet-state";
-import { FEE_BPS, MARKETS } from "./config";
+import { FEE_BPS, contractOf } from "./config";
 import { Envelope } from "./Envelope";
-import { countdown, dayTime, dollars, rate } from "./format";
+import { change, countdown, dayTime, dollars, rate } from "./format";
 import { canSettle } from "./market";
 import { LateNotice } from "./LateNotice";
 import { onPhone } from "./phone";
@@ -13,6 +13,7 @@ import { betProgress } from "./progress";
 import { ShareWin } from "./Share";
 import { Arrow } from "./Ticket";
 import { Track } from "./Track";
+import { bothSides, endedOf, inAll, lineOf, sideOf, wayOf, whenOf } from "./words";
 
 export function MyBets({ world, account, busy, now, act, connect, tryIt }: ViewProps) {
   const rows = world.mine.flatMap((bet) => {
@@ -21,7 +22,8 @@ export function MyBets({ world, account, busy, now, act, connect, tryIt }: ViewP
   });
   const sealed = rows.filter((r) => r.state.step === "sealed");
   const playing = rows.filter((r) => r.market.outcome === "Pending").reduce((n, r) => n + r.bet.stake, 0n);
-  const won = rows.reduce((n, { bet, state }) => ("refund" in state && !state.refund ? n + state.amount - bet.stake : n), 0n);
+  // Refunds come to nothing, and a lost bet takes away what it cost.
+  const profit = rows.reduce((n, { bet, state }) => n + ("amount" in state ? state.amount - bet.stake : state.step === "lost" ? -bet.stake : 0n), 0n);
 
   if (!account || !rows.length) {
     return (
@@ -48,7 +50,7 @@ export function MyBets({ world, account, busy, now, act, connect, tryIt }: ViewP
         <dl className="prices">
           <div><dt>Sealed picks</dt><dd>{sealed.length}</dd></div>
           <div><dt>In play</dt><dd>{dollars(playing)}</dd></div>
-          <div><dt>Won so far</dt><dd>{dollars(won)}</dd></div>
+          <div><dt>Profit so far</dt><dd>{change(profit)}</dd></div>
         </dl>
       </header>
       <p className="hint mine-record">
@@ -60,7 +62,7 @@ export function MyBets({ world, account, busy, now, act, connect, tryIt }: ViewP
           <section key={title} className="slip-group">
             <h2>{title} <small>{some.length}</small></h2>
             <ul className="slips">
-              {some.map((r) => <Slip key={`${r.market.id}.${r.bet.id}`} {...r} {...{ account, busy, now, act }} />)}
+              {some.map((r) => <Slip key={`${r.market.id}.${r.bet.id}`} {...r} all={world.mine.filter((b) => b.marketId === r.market.id)} {...{ account, busy, now, act }} />)}
             </ul>
           </section>
         ))}
@@ -73,7 +75,7 @@ export function MyBets({ world, account, busy, now, act, connect, tryIt }: ViewP
 
 const isOver = (s: BetState) => s.step === "lost" || s.step === "paid";
 
-function Slip({ bet, market: m, state, account, busy, now, act }: { bet: Bet; market: Market; state: BetState } & Pick<ViewProps, "busy" | "now" | "act"> & {
+function Slip({ bet, market: m, all, state, account, busy, now, act }: { bet: Bet; market: Market; all: Bet[]; state: BetState } & Pick<ViewProps, "busy" | "now" | "act"> & {
   account: NonNullable<ViewProps["account"]>;
 }) {
   const pick = bet.pick ?? rememberedPick(bet);
@@ -81,12 +83,14 @@ function Slip({ bet, market: m, state, account, busy, now, act }: { bet: Bet; ma
   const button = (label: string, onClick: () => void) => (
     <button className="primary" disabled={busy} onClick={onClick}>{label}</button>
   );
-  const settle = () => act("Settling on the oracle price", "Settled.", () => invoke(TESTNET, MARKETS, account, "settle", u64(m.id)));
-  const open = () => act("Recording your pick on Stellar", "Your pick is recorded.", () => openBet(MARKETS, account, bet));
+  const settle = () => act("Settling on the oracle price", "Settled.", () => invoke(TESTNET, contractOf(m.id), account, "settle", u64(m.id)));
+  const open = () => act("Recording your pick on Stellar", "Your pick is recorded.", () => openBet(contractOf(m.id), account, bet));
   const claim = (amount: bigint) =>
     act("Collecting your money", `Collected ${dollars(amount)}.`, () =>
-      invoke(TESTNET, MARKETS, account, "claim", u64(m.id), u32(bet.id)));
-  const ended = m.settlePrice > 0n ? `It ended at ${rate(settleRate(m), strikeRate(m))}.` : "";
+      invoke(TESTNET, contractOf(m.id), account, "claim", u64(m.id), u32(bet.id)));
+  const line = lineOf(m);
+  const ended = endedOf(m) ? `${endedOf(m)}.` : "";
+  const both = claimsOpen(m, now) ? inAll(m, all, FEE_BPS) : null;
 
   let status: ReactNode;
   switch (state.step) {
@@ -97,7 +101,7 @@ function Slip({ bet, market: m, state, account, busy, now, act }: { bet: Bet; ma
       status = <><strong>Open</strong><p>Anyone can read it now. It still has to be recorded on Stellar.</p>{button("Record my pick", open)}</>;
       break;
     case "waiting":
-      status = <><strong>Open</strong><p>Settles in {countdown(m.settleAt + SETTLE_DELAY - now)}</p></>;
+      status = <><strong>Open</strong><p>{lineComesLater(m) && now < m.lineAt! ? `Starts in ${countdown(m.lineAt! - now)}` : `Settles in ${countdown(dueAt(m) - now)}`}</p></>;
       break;
     case "settling":
       status = <><strong>Settling</strong><p>The price is due.</p></>;
@@ -128,7 +132,7 @@ function Slip({ bet, market: m, state, account, busy, now, act }: { bet: Bet; ma
         <>
           <strong>{state.refund ? "Stake back" : `Won ${dollars(state.amount - bet.stake)}`}</strong>
           <p>{ended} {dollars(state.amount)} paid.</p>
-          <ShareWin className="quiet" market={m} bet={bet} />
+          <ShareWin className="quiet" market={m} bets={all} />
         </>
       );
   }
@@ -138,9 +142,10 @@ function Slip({ bet, market: m, state, account, busy, now, act }: { bet: Bet; ma
       <Envelope state={bet.pick ? "open" : "sealed"} place={bet.pick && placeOf(bet.pick, m.currency)} seed={bet.sealed} />
       <div>
         <h3>
-          <a href={`#market-${m.id}`}>{pairOf(m.currency)} {place ? <><Arrow place={place} /> {place}</> : "above or below"} {rate(strikeRate(m))}</a>
+          <a href={`#market-${m.id}`}>{pairOf(m.currency)} {place ? <><Arrow place={place} /> {lineComesLater(m) ? wayOf(m, place) : sideOf(m, place)}</> : bothSides(m).toLowerCase()} {line !== null && (lineComesLater(m) ? `from ${rate(line)}` : rate(line))}</a>
         </h3>
-        <p>{dollars(bet.stake)} on {dayTime(m.settleAt)}</p>
+        <p>{dollars(bet.stake)} on {whenOf(m)}</p>
+        {both && <p className="hint">{both}</p>}
         {state.step === "sealed" && <p className="hint">{pick ? "Only this browser knows your pick." : "This browser doesn't know this pick. It still opens when betting closes."}</p>}
       </div>
       <div className="slip-status">{status}</div>
